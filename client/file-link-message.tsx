@@ -1,0 +1,153 @@
+import {
+  type PluginTimelineItemProps,
+  useAgent,
+  useWorkspace,
+  useWorkspaceLayout,
+} from "@getpaseo/plugin/client";
+import { Icon, Markdown, useToast } from "@getpaseo/plugin/client/ui";
+import { useCallback, useMemo } from "react";
+import { Pressable, Text, View } from "react-native";
+import {
+  type FileLinkMessageData,
+  type FileReference,
+  formatReferenceLabel,
+} from "../shared/file-refs";
+
+function formatLineBadge(ref: FileReference): string {
+  return ref.lineEnd !== undefined
+    ? `L${ref.lineStart}-${ref.lineEnd}`
+    : `L${ref.lineStart}`;
+}
+
+function normalizeOpenPath(rawPath: string): string {
+  if (rawPath.startsWith("./")) {
+    return rawPath.slice(2);
+  }
+  return rawPath;
+}
+
+function FileReferenceBar({
+  workspaceId,
+  agentCwd,
+  references,
+  theme,
+}: {
+  workspaceId: string;
+  agentCwd: string | null | undefined;
+  references: readonly FileReference[];
+  theme: PluginTimelineItemProps<FileLinkMessageData>["theme"];
+}) {
+  const workspaceDir = useWorkspace(workspaceId, (workspace) => workspace.directory);
+  const workspaceLayout = useWorkspaceLayout(workspaceId);
+  const toast = useToast();
+
+  const handleOpen = useCallback(
+    (ref: FileReference) => {
+      try {
+        workspaceLayout.open({
+          panelId: "paseo/file",
+          params: {
+            path: normalizeOpenPath(ref.path),
+            lineStart: ref.lineStart,
+            ...(ref.lineEnd !== undefined ? { lineEnd: ref.lineEnd } : {}),
+          },
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Failed to open file";
+        toast.error(message);
+      }
+    },
+    [workspaceLayout, toast],
+  );
+
+  const styles = useMemo(
+    () => ({
+      container: {
+        flexDirection: "row" as const,
+        flexWrap: "wrap" as const,
+        gap: 6,
+        marginTop: 8,
+      },
+      chip: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 5,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+        maxWidth: "100%" as const,
+      },
+      pathText: {
+        color: theme.colors.foreground,
+        fontSize: 12,
+        flexShrink: 1,
+      },
+      lineText: {
+        color: theme.colors.accent,
+        fontSize: 12,
+        fontWeight: "600" as const,
+      },
+    }),
+    [theme],
+  );
+
+  const baseDirs = useMemo(
+    () => [workspaceDir, agentCwd],
+    [workspaceDir, agentCwd],
+  );
+
+  return (
+    <View style={styles.container}>
+      {references.map((ref) => {
+        const label = formatReferenceLabel(ref.path, baseDirs);
+        const lineBadge = formatLineBadge(ref);
+        const key = `${ref.path}:${ref.lineStart}:${ref.lineEnd ?? ""}`;
+        return (
+          <Pressable
+            key={key}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${label} at ${lineBadge}`}
+            onPress={() => handleOpen(ref)}
+            style={({ pressed }) => [
+              styles.chip,
+              pressed ? { opacity: 0.7 } : null,
+            ]}
+          >
+            <Icon name="FileCode2" size={13} color={theme.colors.accent} />
+            <Text numberOfLines={1} style={styles.pathText}>
+              {label}
+            </Text>
+            <Text style={styles.lineText}>{lineBadge}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function FileLinkMessage({
+  agentId,
+  item,
+  theme,
+}: PluginTimelineItemProps<FileLinkMessageData>) {
+  const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
+  const agentCwd = useAgent(agentId, (agent) => agent.cwd);
+
+  return (
+    <View>
+      <Markdown>{item.data.text}</Markdown>
+      {workspaceId && item.data.references.length > 0 ? (
+        <FileReferenceBar
+          workspaceId={workspaceId}
+          agentCwd={agentCwd}
+          references={item.data.references}
+          theme={theme}
+        />
+      ) : null}
+    </View>
+  );
+}
