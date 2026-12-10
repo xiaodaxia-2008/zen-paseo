@@ -1,14 +1,8 @@
 {
   "id": "zen-paseo",
-  "name": "Chat File Line Opener",
+  "name": "zen-paseo",
   "description": "Makes file references with line numbers in chat messages directly clickable to open at the target line.",
   "media": [],
-  "translations": {
-    "zh-CN": {
-      "name": "聊天文件行号直达",
-      "description": "让聊天消息中带行号的参考文件可以直接点击并在对应行号处打开。"
-    }
-  },
   "requirements": {
     "paseo": ">=0.20.2"
   }

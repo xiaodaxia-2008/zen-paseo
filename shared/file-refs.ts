@@ -34,7 +34,7 @@ function decodeSafe(value: string): string {
   }
 }
 
-function stripFileUrl(target: string): string | null {
+export function stripFileUrl(target: string): string | null {
   let clean = target.trim();
   if (clean.startsWith("<") && clean.endsWith(">")) {
     clean = clean.slice(1, -1).trim();
@@ -125,7 +125,7 @@ function buildSplitResult(
   return { filePath: rawPath, lineStart: start };
 }
 
-function isLikelyFilePath(filePath: string): boolean {
+export function isLikelyFilePath(filePath: string): boolean {
   if (!filePath || filePath.length > 512) return false;
   if (/[\n\r*?<>|"]/.test(filePath)) return false;
   // Reject pure numbers, host:port, or IPv4-like strings
