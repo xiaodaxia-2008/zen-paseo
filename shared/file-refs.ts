@@ -26,6 +26,10 @@ const INLINE_CODE_RE = /`([^`\n]+)`/g;
 const PLAIN_REF_RE =
   /(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])?[^\s`"'()[\]{}<>,;!?]+?(?:#[Ll]?\d+(?:[Cc]\d+)?(?:-[Ll]?\d+(?:[Cc]\d+)?)?|:\d+(?::\d+)?(?:-\d+(?::\d+)?)?)(?=[)\s.,;!?'"`\]}]|$)/g;
 
+function stripLeadingSlashBeforeWindowsDrive(filePath: string): string {
+  return filePath.replace(/^[\\/]+(?=[A-Za-z]:[\\/])/, "");
+}
+
 function decodeSafe(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -56,17 +60,14 @@ export function stripFileUrl(target: string): string | null {
       rest = rest.slice("localhost".length);
     }
     // `file:///E:/path` -> `/E:/path` -> `E:/path`
-    if (/^\/[A-Za-z]:[\\/]/.test(rest)) {
-      rest = rest.slice(1);
-    }
-    return decodeSafe(rest);
+    return stripLeadingSlashBeforeWindowsDrive(decodeSafe(rest));
   }
 
   const ideMatch = clean.match(/^(?:vscode|vscode-insiders|cursor):\/\/file\/(.+)$/i);
   if (ideMatch) {
     let rest = ideMatch[1];
-    if (/^[A-Za-z]:[\\/]/.test(rest)) {
-      return decodeSafe(rest);
+    if (/^[\\/]*[A-Za-z]:[\\/]/.test(rest)) {
+      return stripLeadingSlashBeforeWindowsDrive(decodeSafe(rest));
     }
     return decodeSafe(rest.startsWith("/") ? rest : `/${rest}`);
   }
@@ -76,7 +77,7 @@ export function stripFileUrl(target: string): string | null {
     return null;
   }
 
-  return clean;
+  return stripLeadingSlashBeforeWindowsDrive(clean);
 }
 
 function splitLineSuffix(input: string): {
@@ -144,7 +145,7 @@ export function parseFileReference(raw: string): FileReference | null {
   const { filePath, lineStart, lineEnd } = splitLineSuffix(unschemed);
   if (lineStart === undefined) return null;
 
-  const trimmedPath = filePath.trim();
+  const trimmedPath = stripLeadingSlashBeforeWindowsDrive(filePath.trim());
   if (!isLikelyFilePath(trimmedPath)) return null;
 
   return {
@@ -244,7 +245,10 @@ export function formatReferenceLabel(
   filePath: string,
   baseDirs: readonly (string | null | undefined)[] = [],
 ): string {
-  const normalized = filePath.replace(/\\/g, "/");
+  const normalized = stripLeadingSlashBeforeWindowsDrive(filePath).replace(
+    /\\/g,
+    "/",
+  );
   const lower = normalized.toLowerCase();
 
   for (const base of baseDirs) {
@@ -277,7 +281,10 @@ function stripTargetLineSuffix(target: string): string | null {
   }
 
   const { filePath } = splitLineSuffix(inner);
-  const rebuilt = wrapped ? `<${filePath}>` : filePath;
+  const cleanedPath = /^file:\/\//i.test(filePath)
+    ? filePath
+    : stripLeadingSlashBeforeWindowsDrive(filePath);
+  const rebuilt = wrapped ? `<${cleanedPath}>` : cleanedPath;
   return `${rebuilt}${titleSuffix}`;
 }
 

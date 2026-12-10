@@ -48,6 +48,18 @@ describe("parseFileReference", () => {
       lineEnd: 20,
       raw: "E:\\Work\\App\\src\\a.ts:12-20",
     });
+
+    assert.deepEqual(parseFileReference("/E:/Work/App/src/a.ts:12"), {
+      path: "E:/Work/App/src/a.ts",
+      lineStart: 12,
+      raw: "/E:/Work/App/src/a.ts:12",
+    });
+
+    assert.deepEqual(parseFileReference("\\C:\\Work\\App\\src\\a.ts:5"), {
+      path: "C:\\Work\\App\\src\\a.ts",
+      lineStart: 5,
+      raw: "\\C:\\Work\\App\\src\\a.ts:5",
+    });
   });
 
   it("parses vscode://file/ links", () => {
@@ -135,7 +147,7 @@ describe("formatReferenceLabel", () => {
 describe("stripLineNumbersFromMarkdownLinks", () => {
   it("strips line numbers from markdown link targets while keeping labels and fenced code intact", () => {
     const input = [
-      "Check [index.ts:12](file:///E:/AppSource/demo/src/index.ts#L12-L20) and [app.tsx](src/app.tsx:42:5).",
+      "Check [index.ts:12](file:///E:/AppSource/demo/src/index.ts#L12-L20), [win.ts](/E:/AppSource/demo/src/win.ts#L5), and [app.tsx](src/app.tsx:42:5).",
       "Keep [docs](https://example.com:8080/page) untouched.",
       "```md",
       "[ignored](src/ignored.ts:10)",
@@ -143,7 +155,7 @@ describe("stripLineNumbersFromMarkdownLinks", () => {
     ].join("\n");
 
     const expected = [
-      "Check [index.ts:12](file:///E:/AppSource/demo/src/index.ts) and [app.tsx](src/app.tsx).",
+      "Check [index.ts:12](file:///E:/AppSource/demo/src/index.ts), [win.ts](E:/AppSource/demo/src/win.ts), and [app.tsx](src/app.tsx).",
       "Keep [docs](https://example.com:8080/page) untouched.",
       "```md",
       "[ignored](src/ignored.ts:10)",
