@@ -1,12 +1,15 @@
 import {
   type PluginTimelineItemProps,
   useAgent,
+  useRpc,
   useWorkspace,
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { Icon, Markdown, useToast } from "@getpaseo/plugin/client/ui";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
+import { checkFilesRpc } from "../shared/check-files";
 import {
   type FileLinkMessageData,
   type FileReference,
@@ -45,6 +48,36 @@ function FileReferenceBar({
   );
   const workspaceLayout = useWorkspaceLayout(workspaceId);
   const toast = useToast();
+  const checkFiles = useRpc(checkFilesRpc);
+
+  const candidatePaths = useMemo(
+    () => Array.from(new Set(references.map((ref) => ref.path))),
+    [references],
+  );
+
+  const { data } = useQuery({
+    queryKey: [
+      "zen-paseo",
+      "check-files",
+      workspaceDir ?? "",
+      agentCwd ?? "",
+      candidatePaths,
+    ],
+    queryFn: () =>
+      checkFiles({
+        paths: candidatePaths,
+        workspaceDir,
+        agentCwd,
+      }),
+    enabled: candidatePaths.length > 0,
+    staleTime: 30_000,
+  });
+
+  const visibleReferences = useMemo(() => {
+    if (!data || data.existingPaths.length === 0) return [];
+    const existingSet = new Set(data.existingPaths);
+    return references.filter((ref) => existingSet.has(ref.path));
+  }, [data, references]);
 
   const handleOpen = useCallback(
     (ref: FileReference) => {
@@ -105,9 +138,13 @@ function FileReferenceBar({
     [workspaceDir, agentCwd],
   );
 
+  if (visibleReferences.length === 0) {
+    return null;
+  }
+
   return (
     <View style={styles.container}>
-      {references.map((ref) => {
+      {visibleReferences.map((ref) => {
         const label = formatReferenceLabel(ref.path, baseDirs);
         const lineBadge = formatLineBadge(ref);
         const key = `${ref.path}:${ref.lineStart}:${ref.lineEnd ?? ""}`;
@@ -141,7 +178,6 @@ export function FileLinkMessage({
 }: PluginTimelineItemProps<FileLinkMessageData>) {
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
   const agentCwd = useAgent(agentId, (agent) => agent.cwd);
-
   const displayText = useMemo(
     () => stripLineNumbersFromMarkdownLinks(item.data.text),
     [item.data.text],
