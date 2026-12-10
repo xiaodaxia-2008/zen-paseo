@@ -11,6 +11,7 @@ import {
   type FileLinkMessageData,
   type FileReference,
   formatReferenceLabel,
+  stripLineNumbersFromMarkdownLinks,
 } from "../shared/file-refs";
 
 function formatLineBadge(ref: FileReference): string {
@@ -141,9 +142,14 @@ export function FileLinkMessage({
   const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
   const agentCwd = useAgent(agentId, (agent) => agent.cwd);
 
+  const displayText = useMemo(
+    () => stripLineNumbersFromMarkdownLinks(item.data.text),
+    [item.data.text],
+  );
+
   return (
     <View>
-      <Markdown>{item.data.text}</Markdown>
+      <Markdown>{displayText}</Markdown>
       {workspaceId && item.data.references.length > 0 ? (
         <FileReferenceBar
           workspaceId={workspaceId}

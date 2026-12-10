@@ -259,3 +259,44 @@ export function formatReferenceLabel(
 
   return normalized;
 }
+
+function stripTargetLineSuffix(target: string): string | null {
+  let clean = target.trim();
+  let titleSuffix = "";
+  const titleMatch = clean.match(/^(\S+)(\s+["'][\s\S]*["'])$/);
+  if (titleMatch) {
+    clean = titleMatch[1];
+    titleSuffix = titleMatch[2];
+  }
+
+  const wrapped = clean.startsWith("<") && clean.endsWith(">");
+  const inner = wrapped ? clean.slice(1, -1).trim() : clean;
+
+  if (!parseFileReference(inner)) {
+    return null;
+  }
+
+  const { filePath } = splitLineSuffix(inner);
+  const rebuilt = wrapped ? `<${filePath}>` : filePath;
+  return `${rebuilt}${titleSuffix}`;
+}
+
+export function stripLineNumbersFromMarkdownLinks(markdown: string): string {
+  if (!markdown) return markdown;
+
+  const fencedRanges: Array<{ start: number; end: number }> = [];
+  for (const match of markdown.matchAll(FENCED_CODE_RE)) {
+    const start = match.index ?? 0;
+    fencedRanges.push({ start, end: start + match[0].length });
+  }
+
+  const isInFencedCode = (index: number) =>
+    fencedRanges.some((range) => index >= range.start && index < range.end);
+
+  return markdown.replace(MARKDOWN_LINK_RE, (full, label, target, offset) => {
+    if (isInFencedCode(offset)) return full;
+    const stripped = stripTargetLineSuffix(target);
+    if (!stripped) return full;
+    return `[${label}](${stripped})`;
+  });
+}

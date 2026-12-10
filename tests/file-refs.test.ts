@@ -4,6 +4,7 @@ import {
   extractFileReferences,
   formatReferenceLabel,
   parseFileReference,
+  stripLineNumbersFromMarkdownLinks,
 } from "../shared/file-refs.ts";
 
 describe("parseFileReference", () => {
@@ -128,5 +129,27 @@ describe("formatReferenceLabel", () => {
       formatReferenceLabel("src/index.ts", ["/Users/alice/demo"]),
       "src/index.ts",
     );
+  });
+});
+
+describe("stripLineNumbersFromMarkdownLinks", () => {
+  it("strips line numbers from markdown link targets while keeping labels and fenced code intact", () => {
+    const input = [
+      "Check [index.ts:12](file:///E:/AppSource/demo/src/index.ts#L12-L20) and [app.tsx](src/app.tsx:42:5).",
+      "Keep [docs](https://example.com:8080/page) untouched.",
+      "```md",
+      "[ignored](src/ignored.ts:10)",
+      "```",
+    ].join("\n");
+
+    const expected = [
+      "Check [index.ts:12](file:///E:/AppSource/demo/src/index.ts) and [app.tsx](src/app.tsx).",
+      "Keep [docs](https://example.com:8080/page) untouched.",
+      "```md",
+      "[ignored](src/ignored.ts:10)",
+      "```",
+    ].join("\n");
+
+    assert.equal(stripLineNumbersFromMarkdownLinks(input), expected);
   });
 });
