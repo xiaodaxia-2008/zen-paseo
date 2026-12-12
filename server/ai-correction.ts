@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,6 +31,14 @@ const WORKSPACE_METADATA = "zen-paseo.aiCorrectionWorkspace";
 const WORKSPACE_VALUE = "ai-correction";
 const MANAGED_TITLE = "zen-paseo AI 修正";
 const busyConfigurations = new Set<string>();
+
+// OpenCode Go rejects chat requests without a session header and asks
+// clients to identify themselves; the ID stays stable for routing/caching.
+const DIRECT_API_SESSION_ID = randomUUID();
+const DIRECT_API_HEADERS = {
+  "user-agent": "zen-paseo/0.1.0",
+  "x-opencode-session": DIRECT_API_SESSION_ID,
+};
 
 type SettingsValues = ZodOutput<typeof aiCorrectionSettings.schema>;
 type PaseoApi = PluginHandlerContext["paseo"];
@@ -184,6 +193,7 @@ async function correctViaDirectApi(
       signal: controller.signal,
       headers: {
         "content-type": "application/json",
+        ...DIRECT_API_HEADERS,
         ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
       },
       body: JSON.stringify({
@@ -249,6 +259,7 @@ export async function fetchDirectModels({
       method: "GET",
       signal: controller.signal,
       headers: {
+        ...DIRECT_API_HEADERS,
         ...(apiKey.trim()
           ? { authorization: `Bearer ${apiKey.trim()}` }
           : {}),
