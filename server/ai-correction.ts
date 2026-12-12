@@ -1,6 +1,8 @@
-import type { PaseoApi } from "@getpaseo/client";
-import type { PluginSettings } from "@getpaseo/plugin/server";
 import type { RpcInput } from "@getpaseo/plugin";
+import type {
+  PluginHandlerContext,
+  PluginSettings,
+} from "@getpaseo/plugin/server";
 import type { aiCorrectionSettings } from "../shared/ai-correction-settings";
 import {
   type aiCorrectionRpc,
@@ -13,7 +15,7 @@ const busyAgents = new Set<string>();
 
 export async function correctInput(
   { text }: RpcInput<typeof aiCorrectionRpc>,
-  paseo: PaseoApi,
+  paseo: PluginHandlerContext["paseo"],
   settings: PluginSettings<typeof aiCorrectionSettings.schema>,
 ): Promise<{ text: string }> {
   const currentSettings = await settings.read();
