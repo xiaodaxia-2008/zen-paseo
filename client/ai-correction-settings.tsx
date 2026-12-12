@@ -24,8 +24,10 @@ import {
   formatDirectModelMeta,
   formatTokenCount,
   formatUsdAmount,
+  summarizeHotwordsRpc,
 } from "../shared/ai-correction";
 import {
+  aiCorrectionHistorySettings,
   aiCorrectionModelProviderLabel,
   aiCorrectionSettings,
   aiCorrectionUsageSettings,
@@ -239,6 +241,50 @@ export function AiCorrectionSettings({
           (a[1].inputTokens + a[1].outputTokens),
       )
     : [];
+
+  const historyState = useSettings(aiCorrectionHistorySettings);
+  const historyValues =
+    historyState.status === "ready"
+      ? historyState.values
+      : { entries: [], summarizedCount: 0, hotwords: [] as string[] };
+  const savedHotwordsText = historyValues.hotwords.join("\n");
+  const [hotwordsDraft, setHotwordsDraft] = useState(savedHotwordsText);
+  useEffect(() => {
+    setHotwordsDraft(savedHotwordsText);
+  }, [savedHotwordsText]);
+  const parsedHotwords = [
+    ...new Map(
+      hotwordsDraft
+        .split(/\r?\n/)
+        .map((term) => term.trim())
+        .filter(Boolean)
+        .map((term) => [term.toLowerCase(), term] as const),
+    ).values(),
+  ].slice(0, 300);
+  const hotwordsDirty = parsedHotwords.join("\n") !== savedHotwordsText;
+  const pendingHistoryCount =
+    historyValues.entries.length - historyValues.summarizedCount;
+  const summarizeHotwords = useRpc(summarizeHotwordsRpc);
+  const [summarizingHotwords, setSummarizingHotwords] = useState(false);
+
+  async function runHotwordSummary() {
+    setSummarizingHotwords(true);
+    try {
+      const result = await summarizeHotwords({});
+      toast.show(
+        result.added.length > 0
+          ? `已总结 ${result.processedEntries} 条历史，新增 ${result.added.length} 个热词`
+          : `已总结 ${result.processedEntries} 条历史，无新热词`,
+        { variant: "success" },
+      );
+    } catch (error) {
+      toast.show(error instanceof Error ? error.message : String(error), {
+        variant: "error",
+      });
+    } finally {
+      setSummarizingHotwords(false);
+    }
+  }
 
   async function fetchModelsFromEndpoint() {
     if (!apiBaseUrlDraft.trim()) {
@@ -643,6 +689,111 @@ export function AiCorrectionSettings({
         </SettingsCard>
       </SettingsSection>
 
+      <SettingsSection
+        title="热词与历史"
+        info="热词会在每次修正时作为上下文发送，用于把近似发音或写法的词修正为热词本身。修正历史仅保存在本机，用于阶段性总结出易错词和专业术语。"
+      >
+        <SettingsCard>
+          <View style={{ paddingHorizontal: 16, paddingVertical: 16, gap: 12 }}>
+            <View style={{ gap: 4 }}>
+              <Text style={{ color: theme.colors.foreground, fontSize: 16 }}>
+                热词列表
+              </Text>
+              <Text
+                style={{
+                  color: theme.colors.foregroundMuted,
+                  fontSize: 14,
+                }}
+              >
+                每行一个词。也可以点“开始总结”，从历史记录中自动提取易错词和专业术语追加到这里。
+              </Text>
+            </View>
+            <TextInput
+              multiline
+              accessibilityLabel="热词列表"
+              value={hotwordsDraft}
+              onChangeText={setHotwordsDraft}
+              placeholder={"每行一个热词\n如：Paseo\nOpenCode Go"}
+              placeholderTextColor={theme.colors.foregroundMuted}
+              style={{
+                minHeight: 120,
+                width: "100%",
+                alignSelf: "stretch",
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                borderRadius: 8,
+                color: theme.colors.foreground,
+                backgroundColor: theme.colors.surface0,
+                textAlignVertical: "top",
+                fontSize: 14,
+              }}
+            />
+          </View>
+          <SettingsAction
+            label="保存热词"
+            hint={hotwordsDirty ? "有尚未保存的修改。" : "当前内容已保存。"}
+            error={historyState.status === "ready" ? historyState.saveError : null}
+            actionLabel={historyState.saving ? "保存中…" : "保存"}
+            disabled={
+              historyState.status !== "ready" ||
+              historyState.saving ||
+              !hotwordsDirty
+            }
+            onPress={() => {
+              if (historyState.status !== "ready") return;
+              void historyState.save(
+                { ...historyState.values, hotwords: parsedHotwords },
+                historyState.revision,
+              );
+            }}
+          />
+          <SettingsAction
+            label="从历史总结热词"
+            hint={
+              pendingHistoryCount > 0
+                ? `有 ${pendingHistoryCount} 条历史尚未总结；每满 20 条也会自动总结一次。`
+                : "暂无待总结的历史；每满 20 条修正会自动总结一次。"
+            }
+            actionLabel={summarizingHotwords ? "总结中…" : "开始总结"}
+            disabled={
+              summarizingHotwords ||
+              pendingHistoryCount <= 0 ||
+              settings.saving
+            }
+            onPress={() => {
+              void runHotwordSummary();
+            }}
+          />
+          <SettingsRow
+            label="历史记录"
+            hint="仅保留最近 300 条实际发生修正的输入与输出，用于总结热词。"
+          >
+            <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>
+              {`${historyValues.entries.length} 条`}
+            </Text>
+          </SettingsRow>
+          <SettingsAction
+            label="清除历史"
+            hint="只清除输入/输出记录，热词保留。"
+            actionLabel="清除"
+            disabled={
+              historyState.status !== "ready" ||
+              historyState.saving ||
+              historyValues.entries.length === 0
+            }
+            onPress={() => {
+              if (historyState.status !== "ready") return;
+              void historyState.save(
+                { ...historyState.values, entries: [], summarizedCount: 0 },
+                historyState.revision,
+              );
+            }}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title="系统提示词">
         <SettingsCard>
           {/* Stacked instead of SettingsRow: the host row gives spare width to
@@ -665,7 +816,7 @@ export function AiCorrectionSettings({
                   fontSize: 14,
                 }}
               >
-                保存后，下次修正会按新提示词创建后台 Agent。
+                保存后生效。提示词中写 {"{{hotwords}}"} 可把热词列表插入该处；不写则热词随每次请求的用户消息发送。
               </Text>
             </View>
             <TextInput

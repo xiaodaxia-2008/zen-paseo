@@ -18,6 +18,7 @@ This plugin adds AI-assisted input correction and makes file references with lin
 ## Capabilities and limits
 
 - AI correction sends the current composer text to a plugin-managed background agent in a temporary working directory.
+- A hotword list is sent with every correction as context. Corrected input/output pairs are kept locally (latest 300) and periodically summarized into new hotwords (error-prone and domain terms, excluding common words); both can be managed or cleared in settings.
 - The plugin reuses that agent only up to the configured turn limit and does not interrupt running work or approve permission requests.
 - Correction results are validated before they can replace the composer, and concurrent user edits are never overwritten.
 - Fenced code blocks and HTTP/HTTPS URLs are ignored to avoid false positives.

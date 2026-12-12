@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  applyHotwords,
   buildCorrectionPrompt,
+  buildHotwordSummaryPrompt,
   correctionConfigFingerprint,
   estimateCostUsd,
   extractChatCompletionText,
@@ -10,9 +12,11 @@ import {
   formatDirectModelMeta,
   formatTokenCount,
   formatUsdAmount,
+  hasHotwordsPlaceholder,
   normalizeChatCompletionsUrl,
   normalizeModelsUrl,
   parseCorrectionResponse,
+  parseHotwordCandidates,
 } from "../shared/ai-correction.ts";
 
 describe("buildCorrectionPrompt", () => {
@@ -29,6 +33,71 @@ describe("buildCorrectionPrompt", () => {
     const prompt = buildCorrectionPrompt("你好世界");
     assert.ok(!prompt.includes('"input"'));
     assert.ok(!prompt.includes('{"text"'));
+  });
+
+  it("adds hotwords as context when provided", () => {
+    const prompt = buildCorrectionPrompt("我用Paseo这个工具", [
+      "Paseo",
+      "OpenCode Go",
+    ]);
+    assert.match(prompt, /用户热词/);
+    assert.match(prompt, /Paseo、OpenCode Go/);
+  });
+});
+
+describe("hotword placeholders", () => {
+  it("detects and replaces {{hotwords}} in templates", () => {
+    assert.equal(hasHotwordsPlaceholder("热词：{{hotwords}}。"), true);
+    assert.equal(hasHotwordsPlaceholder("没有占位符"), false);
+    assert.equal(
+      applyHotwords("热词：{{hotwords}}，再次：{{ hotwords }}", ["甲", "乙"]),
+      "热词：甲、乙，再次：甲、乙",
+    );
+  });
+
+  it("substitutes a placeholder when the list is empty", () => {
+    assert.equal(applyHotwords("热词：{{hotwords}}", []), "热词：（暂无）");
+  });
+
+  it("changes the config fingerprint when hotwords change", () => {
+    const base = {
+      provider: "opencode",
+      model: "opencode-go/model",
+      thinkingOptionId: "",
+      systemPrompt: "提示词 {{hotwords}}",
+    };
+    assert.notEqual(
+      correctionConfigFingerprint(base, ["甲"]),
+      correctionConfigFingerprint(base, ["乙"]),
+    );
+    assert.equal(
+      correctionConfigFingerprint(base),
+      correctionConfigFingerprint(base, []),
+    );
+  });
+});
+
+describe("hotword summary prompt and parsing", () => {
+  it("formats original/corrected pairs", () => {
+    const prompt = buildHotwordSummaryPrompt([
+      { at: "t", input: "我用passio写代码", output: "我用Paseo写代码", modelKey: "m" },
+    ]);
+    assert.match(prompt, /原文：我用passio写代码/);
+    assert.match(prompt, /修正：我用Paseo写代码/);
+  });
+
+  it("parses a JSON array response", () => {
+    assert.deepEqual(parseHotwordCandidates('["Paseo", "OpenCode Go"]'), [
+      "Paseo",
+      "OpenCode Go",
+    ]);
+  });
+
+  it("parses line-based replies and filters junk", () => {
+    assert.deepEqual(
+      parseHotwordCandidates("- Paseo\n2. OpenCode Go\nPaseo\nx\n这是一句完整的话。"),
+      ["Paseo", "OpenCode Go"],
+    );
   });
 });
 

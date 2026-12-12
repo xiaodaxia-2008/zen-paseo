@@ -9,21 +9,30 @@ import type {
 } from "@getpaseo/plugin/server";
 import type { output as ZodOutput } from "zod";
 import type { aiCorrectionSettings } from "../shared/ai-correction-settings";
-import { aiCorrectionUsageSettings } from "../shared/ai-correction-settings";
+import {
+  aiCorrectionHistorySettings,
+  aiCorrectionUsageSettings,
+} from "../shared/ai-correction-settings";
 import {
   type aiCorrectionRpc,
+  type CorrectionHistoryEntry,
   type DirectModelInfo,
   type directModelsRpc,
   type TokenUsage,
+  applyHotwords,
   buildCorrectionPrompt,
+  buildHotwordSummaryPrompt,
   correctionConfigFingerprint,
   estimateCostUsd,
   extractChatCompletionText,
   extractChatUsage,
   extractDirectModels,
+  hasHotwordsPlaceholder,
+  HOTWORD_SUMMARY_SYSTEM_PROMPT,
   normalizeChatCompletionsUrl,
   normalizeModelsUrl,
   parseCorrectionResponse,
+  parseHotwordCandidates,
 } from "../shared/ai-correction";
 
 const RUN_TIMEOUT_MS = 120_000;
@@ -92,6 +101,7 @@ async function createManagedAgent(
   paseo: PaseoApi,
   settings: SettingsValues,
   fingerprint: string,
+  effectiveSystemPrompt: string,
 ): Promise<AgentHandle> {
   await mkdir(CORRECTION_DIRECTORY, { recursive: true });
   await archiveLegacyVisibleWorkspace(paseo);
@@ -106,7 +116,7 @@ async function createManagedAgent(
     config: {
       provider: providerAndModel,
       thinkingOptionId: settings.thinkingOptionId || undefined,
-      systemPrompt: settings.systemPrompt,
+      systemPrompt: effectiveSystemPrompt,
       toolPolicy: { preapproved: [] },
     },
     labels: {
@@ -121,6 +131,7 @@ async function getManagedAgent(
   paseo: PaseoApi,
   settings: SettingsValues,
   fingerprint: string,
+  effectiveSystemPrompt: string,
 ): Promise<{ agent: AgentHandle; useCount: number }> {
   const directory = await paseo.agents.list({
     includeBackground: true,
@@ -165,15 +176,21 @@ async function getManagedAgent(
   }
 
   return {
-    agent: await createManagedAgent(paseo, settings, fingerprint),
+    agent: await createManagedAgent(
+      paseo,
+      settings,
+      fingerprint,
+      effectiveSystemPrompt,
+    ),
     useCount: 0,
   };
 }
 
-async function correctViaDirectApi(
+async function callDirectApi(
   values: SettingsValues,
-  text: string,
-): Promise<string> {
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<unknown> {
   const baseUrl = values.apiBaseUrl.trim();
   const model = values.apiModel.trim();
   if (!baseUrl || !model) {
@@ -206,8 +223,8 @@ async function correctViaDirectApi(
       body: JSON.stringify({
         model,
         messages: [
-          { role: "system", content: values.systemPrompt },
-          { role: "user", content: buildCorrectionPrompt(text) },
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
         ],
         stream: false,
         ...(values.apiReasoningEffort
@@ -233,16 +250,28 @@ async function correctViaDirectApi(
     );
   }
 
-  let payload: unknown;
   try {
-    payload = await response.json();
+    return await response.json();
   } catch {
     throw new Error("直连 API 返回的不是有效 JSON");
   }
+}
+
+async function correctViaDirectApi(
+  values: SettingsValues,
+  text: string,
+  promptHotwords: readonly string[],
+  allHotwords: readonly string[],
+): Promise<string> {
+  const payload = await callDirectApi(
+    values,
+    applyHotwords(values.systemPrompt, allHotwords),
+    buildCorrectionPrompt(text, promptHotwords),
+  );
   const content = extractChatCompletionText(payload);
   const usage = extractChatUsage(payload);
   if (usage) {
-    await recordUsage({ modelKey: model, usage });
+    await recordUsage({ modelKey: values.apiModel.trim(), usage });
   }
   return parseCorrectionResponse(content);
 }
@@ -388,6 +417,217 @@ async function recordUsage(entry: {
   }
 }
 
+type HistoryValues = ZodOutput<typeof aiCorrectionHistorySettings.schema>;
+
+const HISTORY_FILE = join(
+  process.env.PASEO_HOME ?? join(homedir(), ".paseo"),
+  "plugin-settings",
+  "zen-paseo",
+  "ai-correction-history.json",
+);
+const HISTORY_LIMIT = 300;
+const HOTWORD_LIMIT = 300;
+const SUMMARY_INTERVAL = 20;
+const SUMMARY_BATCH = 100;
+let historyQueue: Promise<void> = Promise.resolve();
+
+async function readHistoryDoc(): Promise<HistoryValues> {
+  try {
+    const raw = await readFile(HISTORY_FILE, "utf8");
+    const parsed = JSON.parse(raw) as { values?: unknown };
+    return aiCorrectionHistorySettings.schema.parse(
+      parsed.values ?? {},
+    ) as HistoryValues;
+  } catch {
+    return aiCorrectionHistorySettings.schema.parse({}) as HistoryValues;
+  }
+}
+
+async function writeHistoryDoc(values: HistoryValues): Promise<void> {
+  await mkdir(dirname(HISTORY_FILE), { recursive: true });
+  const temporary = `${HISTORY_FILE}.${randomUUID()}.tmp`;
+  const raw = JSON.stringify({
+    version: aiCorrectionHistorySettings.version,
+    values,
+  });
+  try {
+    await writeFile(temporary, raw, { mode: 0o600 });
+    await rename(temporary, HISTORY_FILE);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+function updateHistoryDoc(
+  mutate: (doc: HistoryValues) => HistoryValues | null,
+): Promise<void> {
+  const task = async () => {
+    const doc = await readHistoryDoc();
+    const next = mutate(doc);
+    if (next) await writeHistoryDoc(next);
+  };
+  historyQueue = historyQueue.then(task, task);
+  return historyQueue;
+}
+
+/** Append a changed input/output pair; returns the unsummarized count. */
+async function appendHistory(
+  modelKey: string,
+  input: string,
+  output: string,
+): Promise<number> {
+  if (!output.trim() || output.trim() === input.trim()) return -1;
+  const entry: CorrectionHistoryEntry = {
+    at: new Date().toISOString(),
+    input: input.slice(0, 4_000),
+    output: output.slice(0, 4_000),
+    modelKey,
+  };
+  let pending = -1;
+  await updateHistoryDoc((doc) => {
+    let entries = [...doc.entries, entry];
+    let summarizedCount = doc.summarizedCount;
+    if (entries.length > HISTORY_LIMIT) {
+      const dropped = entries.length - HISTORY_LIMIT;
+      entries = entries.slice(dropped);
+      summarizedCount = Math.max(0, summarizedCount - dropped);
+    }
+    pending = entries.length - summarizedCount;
+    return { ...doc, entries, summarizedCount };
+  });
+  return pending;
+}
+
+function agentTokenUsage(
+  lastUsage:
+    | {
+        inputTokens?: number;
+        cachedInputTokens?: number;
+        outputTokens?: number;
+      }
+    | undefined,
+): TokenUsage | undefined {
+  if (!lastUsage) return undefined;
+  const cached = lastUsage.cachedInputTokens ?? 0;
+  const input = (lastUsage.inputTokens ?? 0) + cached;
+  const output = lastUsage.outputTokens ?? 0;
+  return input > 0 || output > 0
+    ? { inputTokens: input, cachedTokens: cached, outputTokens: output }
+    : undefined;
+}
+
+async function summarizeViaAgent(
+  paseo: PaseoApi,
+  values: SettingsValues,
+  batch: CorrectionHistoryEntry[],
+): Promise<string> {
+  await mkdir(CORRECTION_DIRECTORY, { recursive: true });
+  const providerAndModel = values.model.startsWith(`${values.provider}/`)
+    ? values.model
+    : `${values.provider}/${values.model}`;
+  const agent = await paseo.agents.create({
+    cwd: CORRECTION_DIRECTORY,
+    title: "zen-paseo AI 修正热词总结",
+    background: true,
+    config: {
+      provider: providerAndModel,
+      thinkingOptionId: values.thinkingOptionId || undefined,
+      systemPrompt: HOTWORD_SUMMARY_SYSTEM_PROMPT,
+      toolPolicy: { preapproved: [] },
+    },
+    labels: { [ROLE_LABEL]: "ai-correction-summary" },
+  });
+  try {
+    const result = await agent.run(buildHotwordSummaryPrompt(batch), {
+      timeoutMs: RUN_TIMEOUT_MS,
+      activeTurnBehavior: "queue",
+    });
+    if (result.status === "timeout") {
+      throw new Error("热词总结等待超时，请稍后再试");
+    }
+    if (result.status === "permission") {
+      throw new Error("热词总结 Agent 请求了权限，本操作不会自动批准权限");
+    }
+    if (result.status !== "idle" || !result.lastMessage) {
+      throw new Error(result.error ?? "热词总结 Agent 没有返回结果");
+    }
+    const usage = agentTokenUsage(result.final?.lastUsage);
+    if (usage) {
+      await recordUsage({ modelKey: providerAndModel, usage });
+    }
+    return result.lastMessage;
+  } finally {
+    await archiveQuietly(agent);
+  }
+}
+
+export async function summarizeHotwords(
+  paseo: PaseoApi,
+  settings: PluginSettings<typeof aiCorrectionSettings.schema>,
+): Promise<{ added: string[]; totalHotwords: number; processedEntries: number }> {
+  const currentSettings = await settings.read();
+  if (currentSettings.status !== "ready") {
+    throw new Error(`AI 修正设置无效：${currentSettings.error}`);
+  }
+  const values = currentSettings.values;
+  const doc = await readHistoryDoc();
+  const batch = doc.entries.slice(
+    doc.summarizedCount,
+    doc.summarizedCount + SUMMARY_BATCH,
+  );
+  if (batch.length === 0) {
+    return { added: [], totalHotwords: doc.hotwords.length, processedEntries: 0 };
+  }
+
+  let raw: string;
+  if (values.backend === "direct") {
+    const payload = await callDirectApi(
+      values,
+      HOTWORD_SUMMARY_SYSTEM_PROMPT,
+      buildHotwordSummaryPrompt(batch),
+    );
+    const usage = extractChatUsage(payload);
+    if (usage) {
+      await recordUsage({ modelKey: values.apiModel.trim(), usage });
+    }
+    raw = extractChatCompletionText(payload);
+  } else {
+    raw = await summarizeViaAgent(paseo, values, batch);
+  }
+
+  const candidates = parseHotwordCandidates(raw);
+  let added: string[] = [];
+  let total = doc.hotwords.length;
+  await updateHistoryDoc((current) => {
+    const existing = new Set(
+      current.hotwords.map((term) => term.toLowerCase()),
+    );
+    added = candidates
+      .filter((term) => !existing.has(term.toLowerCase()))
+      .slice(0, Math.max(0, HOTWORD_LIMIT - current.hotwords.length));
+    total = current.hotwords.length + added.length;
+    return {
+      ...current,
+      hotwords: [...current.hotwords, ...added],
+      summarizedCount: Math.min(
+        current.summarizedCount + batch.length,
+        current.entries.length,
+      ),
+    };
+  });
+  return { added, totalHotwords: total, processedEntries: batch.length };
+}
+
+function maybeAutoSummarize(
+  paseo: PaseoApi,
+  settings: PluginSettings<typeof aiCorrectionSettings.schema>,
+  pendingEntries: number,
+): void {
+  if (pendingEntries >= SUMMARY_INTERVAL) {
+    void summarizeHotwords(paseo, settings).catch(() => undefined);
+  }
+}
+
 export async function fetchDirectModels({
   baseUrl,
   apiKey,
@@ -460,13 +700,30 @@ export async function correctInput(
   }
 
   const values = currentSettings.values;
+  const hotwords = (await readHistoryDoc()).hotwords;
+  // With a {{hotwords}} placeholder the list rides in the system prompt;
+  // without one it is appended to the user prompt instead (no duplication).
+  const systemUsesHotwords = hasHotwordsPlaceholder(values.systemPrompt);
+  const promptHotwords = systemUsesHotwords ? [] : hotwords;
   if (values.backend === "direct") {
-    return { text: await correctViaDirectApi(values, text) };
+    const corrected = await correctViaDirectApi(
+      values,
+      text,
+      promptHotwords,
+      hotwords,
+    );
+    const pending = await appendHistory(values.apiModel.trim(), text, corrected);
+    maybeAutoSummarize(paseo, settings, pending);
+    return { text: corrected };
   }
   if (!values.provider || !values.model) {
     throw new Error("请先在 zen-paseo 插件设置中选择提供商和模型");
   }
-  const fingerprint = correctionConfigFingerprint(values);
+  const fingerprint = correctionConfigFingerprint(
+    values,
+    systemUsesHotwords ? hotwords : [],
+  );
+  const effectiveSystemPrompt = applyHotwords(values.systemPrompt, hotwords);
   if (busyConfigurations.has(fingerprint)) {
     throw new Error("AI 修正 Agent 正在处理另一个请求，请稍后再试");
   }
@@ -477,8 +734,9 @@ export async function correctInput(
       paseo,
       values,
       fingerprint,
+      effectiveSystemPrompt,
     );
-    const result = await agent.run(buildCorrectionPrompt(text), {
+    const result = await agent.run(buildCorrectionPrompt(text, promptHotwords), {
       timeoutMs: RUN_TIMEOUT_MS,
       activeTurnBehavior: "queue",
     });
@@ -493,24 +751,12 @@ export async function correctInput(
       throw new Error(result.error ?? "AI 修正 Agent 没有返回结果");
     }
 
-    const lastUsage = result.final?.lastUsage;
-    if (lastUsage) {
-      const cached = lastUsage.cachedInputTokens ?? 0;
-      const input = (lastUsage.inputTokens ?? 0) + cached;
-      const output = lastUsage.outputTokens ?? 0;
-      if (input > 0 || output > 0) {
-        const modelKey = values.model.startsWith(`${values.provider}/`)
-          ? values.model
-          : `${values.provider}/${values.model}`;
-        await recordUsage({
-          modelKey,
-          usage: {
-            inputTokens: input,
-            cachedTokens: cached,
-            outputTokens: output,
-          },
-        });
-      }
+    const modelKey = values.model.startsWith(`${values.provider}/`)
+      ? values.model
+      : `${values.provider}/${values.model}`;
+    const usage = agentTokenUsage(result.final?.lastUsage);
+    if (usage) {
+      await recordUsage({ modelKey, usage });
     }
 
     let correctedText: string;
@@ -525,6 +771,8 @@ export async function correctInput(
         await archiveQuietly(agent);
       }
     }
+    const pending = await appendHistory(modelKey, text, correctedText);
+    maybeAutoSummarize(paseo, settings, pending);
     return { text: correctedText };
   } finally {
     busyConfigurations.delete(fingerprint);
