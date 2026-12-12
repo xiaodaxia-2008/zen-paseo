@@ -18,10 +18,17 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { directModelsRpc } from "../shared/ai-correction";
+import {
+  type DirectModelInfo,
+  directModelsRpc,
+  formatDirectModelMeta,
+  formatTokenCount,
+  formatUsdAmount,
+} from "../shared/ai-correction";
 import {
   aiCorrectionModelProviderLabel,
   aiCorrectionSettings,
+  aiCorrectionUsageSettings,
   DEFAULT_AI_CORRECTION_SYSTEM_PROMPT,
   formatAiCorrectionModelLabel,
 } from "../shared/ai-correction-settings";
@@ -149,7 +156,11 @@ export function AiCorrectionSettings({
     providerOptions.push({ value: provider, label: `${provider}（不可用）` });
   }
 
-  const modelOptions = [
+  const modelOptions: {
+    value: string;
+    label: string;
+    contextWindow?: number;
+  }[] = [
     { value: "", label: provider ? "请选择模型" : "请先选择提供商" },
     ...models.map((candidate) => ({
       value: candidate.id,
@@ -161,6 +172,7 @@ export function AiCorrectionSettings({
         ),
         candidate.label,
       ),
+      contextWindow: candidate.contextWindowMaxTokens,
     })),
   ];
   if (model && !modelOptions.some((option) => option.value === model)) {
@@ -214,9 +226,19 @@ export function AiCorrectionSettings({
 
   const toast = useToast();
   const fetchRemoteModels = useRpc(directModelsRpc);
-  const [directModels, setDirectModels] = useState<string[]>([]);
+  const [directModels, setDirectModels] = useState<DirectModelInfo[]>([]);
   const [directModelPickerOpen, setDirectModelPickerOpen] = useState(false);
   const [fetchingDirectModels, setFetchingDirectModels] = useState(false);
+  const usageState = useSettings(aiCorrectionUsageSettings);
+  const usageValues =
+    usageState.status === "ready" ? usageState.values : null;
+  const usageModelRows = usageValues
+    ? Object.entries(usageValues.models).sort(
+        (a, b) =>
+          b[1].inputTokens + b[1].outputTokens -
+          (a[1].inputTokens + a[1].outputTokens),
+      )
+    : [];
 
   async function fetchModelsFromEndpoint() {
     if (!apiBaseUrlDraft.trim()) {
@@ -529,6 +551,98 @@ export function AiCorrectionSettings({
         </SettingsCard>
       </SettingsSection>
 
+      <SettingsSection
+        title="用量统计"
+        info="插件服务端在本机持久化记录每次修正的 token 用量；费用按模型目录价格估算，直连接口返回实际费用时以实际为准。"
+      >
+        <SettingsCard>
+          {usageValues ? (
+            <>
+              <SettingsRow
+                label="累计调用"
+                hint={
+                  usageValues.totalCalls === 0
+                    ? "暂无记录，完成一次修正后开始统计。"
+                    : undefined
+                }
+              >
+                <Text
+                  style={{ color: theme.colors.foreground, fontSize: 14 }}
+                >
+                  {`${usageValues.totalCalls} 次`}
+                </Text>
+              </SettingsRow>
+              <SettingsRow
+                label="累计 Token"
+                hint={`输入 ${formatTokenCount(usageValues.totalInputTokens)} · 输出 ${formatTokenCount(usageValues.totalOutputTokens)} · 缓存 ${formatTokenCount(usageValues.totalCachedTokens)}`}
+              >
+                <Text
+                  style={{ color: theme.colors.foreground, fontSize: 14 }}
+                >
+                  {formatTokenCount(
+                    usageValues.totalInputTokens + usageValues.totalOutputTokens,
+                  )}
+                </Text>
+              </SettingsRow>
+              <SettingsRow
+                label="估算费用"
+                hint={
+                  usageValues.pricedCalls < usageValues.totalCalls
+                    ? `仅含已获取价格的 ${usageValues.pricedCalls}/${usageValues.totalCalls} 次调用。`
+                    : "按模型目录价格估算。"
+                }
+              >
+                <Text
+                  style={{ color: theme.colors.foreground, fontSize: 14 }}
+                >
+                  {formatUsdAmount(usageValues.estimatedCostUsd)}
+                </Text>
+              </SettingsRow>
+              {usageModelRows.slice(0, 10).map(([modelKey, modelUsage]) => (
+                <SettingsRow
+                  key={modelKey}
+                  label={modelKey}
+                  hint={`输入 ${formatTokenCount(modelUsage.inputTokens)} · 输出 ${formatTokenCount(modelUsage.outputTokens)} · 缓存 ${formatTokenCount(modelUsage.cachedTokens)} · ${modelUsage.calls} 次`}
+                >
+                  <Text
+                    style={{ color: theme.colors.foreground, fontSize: 14 }}
+                  >
+                    {formatUsdAmount(modelUsage.estimatedCostUsd)}
+                  </Text>
+                </SettingsRow>
+              ))}
+              {usageModelRows.length > 10 ? (
+                <SettingsRow label="更多模型">
+                  <Text
+                    style={{
+                      color: theme.colors.foregroundMuted,
+                      fontSize: 14,
+                    }}
+                  >
+                    {`另有 ${usageModelRows.length - 10} 个模型未显示`}
+                  </Text>
+                </SettingsRow>
+              ) : null}
+            </>
+          ) : (
+            <SettingsRow label="统计">
+              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14 }}>
+                统计加载中…
+              </Text>
+            </SettingsRow>
+          )}
+          <SettingsAction
+            label="重置统计"
+            hint="清零累计调用、Token 与费用统计。"
+            actionLabel="重置"
+            disabled={usageState.status !== "ready" || usageState.saving}
+            onPress={() => {
+              void usageState.reset();
+            }}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title="系统提示词">
         <SettingsCard>
           {/* Stacked instead of SettingsRow: the host row gives spare width to
@@ -656,17 +770,28 @@ export function AiCorrectionSettings({
                   ) : (
                     <View style={{ width: 16, height: 16 }} />
                   )}
-                  <Text
-                    style={{
-                      flexShrink: 1,
-                      color: selected
-                        ? theme.colors.accent
-                        : theme.colors.foreground,
-                      fontSize: 15,
-                    }}
-                  >
-                    {item.label}
-                  </Text>
+                  <View style={{ flexShrink: 1, gap: 2 }}>
+                    <Text
+                      style={{
+                        color: selected
+                          ? theme.colors.accent
+                          : theme.colors.foreground,
+                        fontSize: 15,
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                    {item.contextWindow ? (
+                      <Text
+                        style={{
+                          color: theme.colors.foregroundMuted,
+                          fontSize: 12,
+                        }}
+                      >
+                        {`上下文 ${formatTokenCount(item.contextWindow)}`}
+                      </Text>
+                    ) : null}
+                  </View>
                 </Pressable>
               );
             }}
@@ -686,16 +811,17 @@ export function AiCorrectionSettings({
           <FlatList
             style={{ flex: 1, minHeight: 0 }}
             data={directModels}
-            keyExtractor={(item) => item}
+            keyExtractor={(item) => item.id}
             renderItem={({ item }) => {
-              const selected = item === apiModelDraft.trim();
+              const selected = item.id === apiModelDraft.trim();
+              const meta = formatDirectModelMeta(item);
               return (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={item}
+                  accessibilityLabel={item.id}
                   accessibilityState={{ selected }}
                   onPress={() => {
-                    setApiModelDraft(item);
+                    setApiModelDraft(item.id);
                     setDirectModelPickerOpen(false);
                   }}
                   style={({ pressed }) => ({
@@ -718,17 +844,28 @@ export function AiCorrectionSettings({
                   ) : (
                     <View style={{ width: 16, height: 16 }} />
                   )}
-                  <Text
-                    style={{
-                      flexShrink: 1,
-                      color: selected
-                        ? theme.colors.accent
-                        : theme.colors.foreground,
-                      fontSize: 15,
-                    }}
-                  >
-                    {item}
-                  </Text>
+                  <View style={{ flexShrink: 1, gap: 2 }}>
+                    <Text
+                      style={{
+                        color: selected
+                          ? theme.colors.accent
+                          : theme.colors.foreground,
+                        fontSize: 15,
+                      }}
+                    >
+                      {item.id}
+                    </Text>
+                    {meta ? (
+                      <Text
+                        style={{
+                          color: theme.colors.foregroundMuted,
+                          fontSize: 12,
+                        }}
+                      >
+                        {meta}
+                      </Text>
+                    ) : null}
+                  </View>
                 </Pressable>
               );
             }}

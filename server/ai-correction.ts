@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import type { RpcInput } from "@getpaseo/plugin";
 import type {
   PluginHandlerContext,
@@ -9,13 +9,18 @@ import type {
 } from "@getpaseo/plugin/server";
 import type { output as ZodOutput } from "zod";
 import type { aiCorrectionSettings } from "../shared/ai-correction-settings";
+import { aiCorrectionUsageSettings } from "../shared/ai-correction-settings";
 import {
   type aiCorrectionRpc,
+  type DirectModelInfo,
   type directModelsRpc,
+  type TokenUsage,
   buildCorrectionPrompt,
   correctionConfigFingerprint,
+  estimateCostUsd,
   extractChatCompletionText,
-  extractModelIds,
+  extractChatUsage,
+  extractDirectModels,
   normalizeChatCompletionsUrl,
   normalizeModelsUrl,
   parseCorrectionResponse,
@@ -41,6 +46,8 @@ const DIRECT_API_HEADERS = {
 };
 
 type SettingsValues = ZodOutput<typeof aiCorrectionSettings.schema>;
+type UsageValues = ZodOutput<typeof aiCorrectionUsageSettings.schema>;
+type ModelUsage = UsageValues["models"][string];
 type PaseoApi = PluginHandlerContext["paseo"];
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 
@@ -232,15 +239,159 @@ async function correctViaDirectApi(
   } catch {
     throw new Error("直连 API 返回的不是有效 JSON");
   }
-  return parseCorrectionResponse(extractChatCompletionText(payload));
+  const content = extractChatCompletionText(payload);
+  const usage = extractChatUsage(payload);
+  if (usage) {
+    await recordUsage({ modelKey: model, usage });
+  }
+  return parseCorrectionResponse(content);
 }
 
 const MODELS_FETCH_TIMEOUT_MS = 30_000;
 
+function emptyModelUsage(): ModelUsage {
+  return {
+    calls: 0,
+    inputTokens: 0,
+    cachedTokens: 0,
+    outputTokens: 0,
+    estimatedCostUsd: 0,
+    pricedCalls: 0,
+  };
+}
+
+/**
+ * The server settings handle is read-only, so usage totals are persisted
+ * directly to the usage document's file in the daemon's settings store
+ * (same envelope the daemon writes). Updates are serialized in-process.
+ */
+const USAGE_FILE = join(
+  process.env.PASEO_HOME ?? join(homedir(), ".paseo"),
+  "plugin-settings",
+  "zen-paseo",
+  "ai-correction-usage.json",
+);
+let usageQueue: Promise<void> = Promise.resolve();
+
+async function readUsageDoc(): Promise<UsageValues> {
+  try {
+    const raw = await readFile(USAGE_FILE, "utf8");
+    const parsed = JSON.parse(raw) as { values?: unknown };
+    return aiCorrectionUsageSettings.schema.parse(
+      parsed.values ?? {},
+    ) as UsageValues;
+  } catch {
+    return aiCorrectionUsageSettings.schema.parse({}) as UsageValues;
+  }
+}
+
+async function writeUsageDoc(values: UsageValues): Promise<void> {
+  await mkdir(dirname(USAGE_FILE), { recursive: true });
+  const target = USAGE_FILE;
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  const raw = JSON.stringify({
+    version: aiCorrectionUsageSettings.version,
+    values,
+  });
+  try {
+    await writeFile(temporary, raw, { mode: 0o600 });
+    await rename(temporary, target);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+function updateUsageDoc(
+  mutate: (doc: UsageValues) => UsageValues | null,
+): Promise<void> {
+  const task = async () => {
+    const doc = await readUsageDoc();
+    const next = mutate(doc);
+    if (next) await writeUsageDoc(next);
+  };
+  usageQueue = usageQueue.then(task, task);
+  return usageQueue;
+}
+
+async function recordModelCatalog(models: DirectModelInfo[]): Promise<void> {
+  await updateUsageDoc((doc) => {
+    const nextModels = { ...doc.models };
+    let changed = false;
+    for (const info of models) {
+      const previous = nextModels[info.id] ?? emptyModelUsage();
+      const merged: ModelUsage = {
+        ...previous,
+        ...(info.contextWindow !== undefined
+          ? { contextWindow: info.contextWindow }
+          : {}),
+        ...(info.maxOutputTokens !== undefined
+          ? { maxOutputTokens: info.maxOutputTokens }
+          : {}),
+        ...(info.inputCostPerMillion !== undefined
+          ? { inputCostPerMillion: info.inputCostPerMillion }
+          : {}),
+        ...(info.outputCostPerMillion !== undefined
+          ? { outputCostPerMillion: info.outputCostPerMillion }
+          : {}),
+        ...(info.cachedInputCostPerMillion !== undefined
+          ? { cachedInputCostPerMillion: info.cachedInputCostPerMillion }
+          : {}),
+      };
+      if (JSON.stringify(merged) !== JSON.stringify(previous)) changed = true;
+      nextModels[info.id] = merged;
+    }
+    return changed ? { ...doc, models: nextModels } : null;
+  });
+}
+
+async function recordUsage(entry: {
+  modelKey: string;
+  usage: TokenUsage;
+}): Promise<void> {
+  try {
+    await updateUsageDoc((doc) => {
+      const bareId = entry.modelKey.includes("/")
+        ? entry.modelKey.slice(entry.modelKey.indexOf("/") + 1)
+        : entry.modelKey;
+      const catalog = doc.models[entry.modelKey] ?? doc.models[bareId];
+      const cost =
+        entry.usage.costUsd ??
+        estimateCostUsd(entry.usage, {
+          inputCostPerMillion: catalog?.inputCostPerMillion,
+          outputCostPerMillion: catalog?.outputCostPerMillion,
+          cachedInputCostPerMillion: catalog?.cachedInputCostPerMillion,
+        });
+      const previous = doc.models[entry.modelKey] ?? emptyModelUsage();
+      const modelNext: ModelUsage = {
+        ...previous,
+        calls: previous.calls + 1,
+        inputTokens: previous.inputTokens + entry.usage.inputTokens,
+        cachedTokens: previous.cachedTokens + entry.usage.cachedTokens,
+        outputTokens: previous.outputTokens + entry.usage.outputTokens,
+        estimatedCostUsd: previous.estimatedCostUsd + (cost ?? 0),
+        pricedCalls: previous.pricedCalls + (cost !== undefined ? 1 : 0),
+      };
+      return {
+        ...doc,
+        totalCalls: doc.totalCalls + 1,
+        totalInputTokens: doc.totalInputTokens + entry.usage.inputTokens,
+        totalCachedTokens: doc.totalCachedTokens + entry.usage.cachedTokens,
+        totalOutputTokens: doc.totalOutputTokens + entry.usage.outputTokens,
+        estimatedCostUsd: doc.estimatedCostUsd + (cost ?? 0),
+        pricedCalls: doc.pricedCalls + (cost !== undefined ? 1 : 0),
+        lastRecordedAt: new Date().toISOString(),
+        models: { ...doc.models, [entry.modelKey]: modelNext },
+      };
+    });
+  } catch {
+    // Statistics are best-effort and must never fail a correction.
+  }
+}
+
 export async function fetchDirectModels({
   baseUrl,
   apiKey,
-}: RpcInput<typeof directModelsRpc>): Promise<{ models: string[] }> {
+}: RpcInput<typeof directModelsRpc>): Promise<{ models: DirectModelInfo[] }> {
   let endpoint: URL;
   try {
     endpoint = new URL(normalizeModelsUrl(baseUrl));
@@ -289,7 +440,13 @@ export async function fetchDirectModels({
   } catch {
     throw new Error("接口返回的不是有效 JSON");
   }
-  return { models: extractModelIds(payload) };
+  const models = extractDirectModels(payload);
+  try {
+    await recordModelCatalog(models);
+  } catch {
+    // Pricing snapshots are best-effort; the list still returns.
+  }
+  return { models };
 }
 
 export async function correctInput(
@@ -334,6 +491,26 @@ export async function correctInput(
     }
     if (result.status !== "idle" || !result.lastMessage) {
       throw new Error(result.error ?? "AI 修正 Agent 没有返回结果");
+    }
+
+    const lastUsage = result.final?.lastUsage;
+    if (lastUsage) {
+      const cached = lastUsage.cachedInputTokens ?? 0;
+      const input = (lastUsage.inputTokens ?? 0) + cached;
+      const output = lastUsage.outputTokens ?? 0;
+      if (input > 0 || output > 0) {
+        const modelKey = values.model.startsWith(`${values.provider}/`)
+          ? values.model
+          : `${values.provider}/${values.model}`;
+        await recordUsage({
+          modelKey,
+          usage: {
+            inputTokens: input,
+            cachedTokens: cached,
+            outputTokens: output,
+          },
+        });
+      }
     }
 
     let correctedText: string;

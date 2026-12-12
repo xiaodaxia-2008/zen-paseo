@@ -21,9 +21,40 @@ export const directModelsRpc = defineRpc({
     apiKey: z.string().max(4_000),
   }),
   output: z.object({
-    models: z.array(z.string().min(1)).max(1_000),
+    models: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          name: z.string().optional(),
+          contextWindow: z.number().int().min(0).optional(),
+          maxOutputTokens: z.number().int().min(0).optional(),
+          inputCostPerMillion: z.number().min(0).optional(),
+          outputCostPerMillion: z.number().min(0).optional(),
+          cachedInputCostPerMillion: z.number().min(0).optional(),
+        }),
+      )
+      .max(1_000),
   }),
 });
+
+export interface DirectModelInfo {
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  inputCostPerMillion?: number;
+  outputCostPerMillion?: number;
+  cachedInputCostPerMillion?: number;
+}
+
+export interface TokenUsage {
+  /** Total input tokens, including any cached subset. */
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  /** Actual cost charged by the provider, when it reports one. */
+  costUsd?: number;
+}
 
 export interface CorrectionAgentConfig {
   provider: string;
@@ -121,8 +152,124 @@ export function normalizeModelsUrl(baseUrl: string): string {
   return `${trimmed}/models`;
 }
 
-/** Read model IDs out of an OpenAI-compatible `/models` response. */
-export function extractModelIds(payload: unknown): string[] {
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function numberField(value: unknown): number | undefined {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : undefined;
+  return parsed !== undefined && Number.isFinite(parsed) && parsed >= 0
+    ? parsed
+    : undefined;
+}
+
+function firstNumber(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    const parsed = numberField(value);
+    if (parsed !== undefined) return parsed;
+  }
+  return undefined;
+}
+
+/** Prices arrive per million tokens on some APIs and per token on others. */
+function pricePerMillion(
+  value: unknown,
+  perToken: boolean,
+): number | undefined {
+  const parsed = numberField(value);
+  return parsed === undefined ? undefined : perToken ? parsed * 1_000_000 : parsed;
+}
+
+function ambiguousPricePerMillion(value: unknown): number | undefined {
+  const parsed = numberField(value);
+  if (parsed === undefined) return undefined;
+  // Per-token prices are far below one cent; per-million prices are not.
+  return parsed < 0.01 ? parsed * 1_000_000 : parsed;
+}
+
+function extractDirectModelInfo(
+  entry: Record<string, unknown>,
+): DirectModelInfo | undefined {
+  const id = typeof entry.id === "string" ? entry.id.trim() : "";
+  if (!id) return undefined;
+
+  const limit = asRecord(entry.limit);
+  const limits = asRecord(entry.limits);
+  const topProvider = asRecord(entry.top_provider);
+  const pricing = asRecord(entry.pricing);
+  const goTextCost = asRecord(asRecord(entry.cost)?.text);
+  const goInputCost = asRecord(goTextCost?.input);
+  const goCacheCost = asRecord(goInputCost?.cache);
+
+  const name =
+    typeof entry.name === "string" && entry.name.trim() && entry.name.trim() !== id
+      ? entry.name.trim()
+      : undefined;
+  const contextWindow = firstNumber(
+    limit?.context,
+    limits?.max_input_tokens,
+    entry.context_length,
+    entry.context_window,
+    entry.max_context_length,
+    entry.max_input_tokens,
+    entry.input_token_limit,
+    entry.contextWindow,
+  );
+  const maxOutputTokens = firstNumber(
+    limit?.output,
+    limits?.max_output_tokens,
+    topProvider?.max_completion_tokens,
+    entry.max_output_tokens,
+    entry.max_completion_tokens,
+    entry.output_token_limit,
+  );
+  const inputCostPerMillion =
+    pricePerMillion(goInputCost?.price, false) ??
+    pricePerMillion(entry.input_cost_per_1m_tokens, false) ??
+    pricePerMillion(entry.input_price_per_million, false) ??
+    pricePerMillion(entry.input_cost_per_token, true) ??
+    pricePerMillion(pricing?.prompt, true) ??
+    ambiguousPricePerMillion(pricing?.input);
+  const outputCostPerMillion =
+    pricePerMillion(asRecord(goTextCost?.output)?.price, false) ??
+    pricePerMillion(entry.output_cost_per_1m_tokens, false) ??
+    pricePerMillion(entry.output_price_per_million, false) ??
+    pricePerMillion(entry.output_cost_per_token, true) ??
+    pricePerMillion(pricing?.completion, true) ??
+    ambiguousPricePerMillion(pricing?.output);
+  const cachedInputCostPerMillion =
+    pricePerMillion(goCacheCost?.read, false) ??
+    pricePerMillion(entry.cached_input_cost_per_token, true) ??
+    pricePerMillion(entry.cache_read_cost_per_token, true) ??
+    pricePerMillion(pricing?.cache_read, true) ??
+    pricePerMillion(pricing?.cached, true);
+
+  return {
+    id,
+    name,
+    ...(contextWindow !== undefined
+      ? { contextWindow: Math.round(contextWindow) }
+      : {}),
+    ...(maxOutputTokens !== undefined
+      ? { maxOutputTokens: Math.round(maxOutputTokens) }
+      : {}),
+    ...(inputCostPerMillion !== undefined ? { inputCostPerMillion } : {}),
+    ...(outputCostPerMillion !== undefined ? { outputCostPerMillion } : {}),
+    ...(cachedInputCostPerMillion !== undefined
+      ? { cachedInputCostPerMillion }
+      : {}),
+  };
+}
+
+/** Read model infos (id, limits, pricing) out of a `/models` response. */
+export function extractDirectModels(payload: unknown): DirectModelInfo[] {
   if (typeof payload !== "object" || payload === null) {
     throw new Error("接口返回格式不符合预期（缺少 data 模型列表）");
   }
@@ -130,13 +277,117 @@ export function extractModelIds(payload: unknown): string[] {
   if (!Array.isArray(data)) {
     throw new Error("接口返回格式不符合预期（缺少 data 模型列表）");
   }
-  const ids = new Set<string>();
+  const byId = new Map<string, DirectModelInfo>();
   for (const entry of data) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const id = (entry as { id?: unknown }).id;
-    if (typeof id === "string" && id.trim()) ids.add(id.trim());
+    const record = asRecord(entry);
+    if (!record) continue;
+    const info = extractDirectModelInfo(record);
+    if (info && !byId.has(info.id)) byId.set(info.id, info);
   }
-  return [...ids].sort((a, b) => a.localeCompare(b));
+  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Read token usage out of an OpenAI-compatible chat response. */
+export function extractChatUsage(payload: unknown): TokenUsage | undefined {
+  const usage = asRecord(asRecord(payload)?.usage);
+  if (!usage) return undefined;
+  const inputTokens =
+    firstNumber(usage.prompt_tokens, usage.input_tokens) ?? 0;
+  const outputTokens =
+    firstNumber(usage.completion_tokens, usage.output_tokens) ?? 0;
+  const cachedTokens =
+    firstNumber(
+      asRecord(usage.prompt_tokens_details)?.cached_tokens,
+      usage.cache_read_input_tokens,
+      usage.cached_tokens,
+    ) ?? 0;
+  const costUsd = numberField(usage.cost);
+  if (!inputTokens && !outputTokens && !cachedTokens && costUsd === undefined) {
+    return undefined;
+  }
+  return {
+    inputTokens: Math.round(inputTokens),
+    cachedTokens: Math.round(Math.min(cachedTokens, inputTokens || cachedTokens)),
+    outputTokens: Math.round(outputTokens),
+    ...(costUsd !== undefined ? { costUsd } : {}),
+  };
+}
+
+export interface ModelPricing {
+  inputCostPerMillion?: number;
+  outputCostPerMillion?: number;
+  cachedInputCostPerMillion?: number;
+}
+
+/** Estimate a call's cost; needs both input and output prices to count. */
+export function estimateCostUsd(
+  usage: TokenUsage,
+  pricing: ModelPricing | undefined,
+): number | undefined {
+  if (usage.costUsd !== undefined) return usage.costUsd;
+  if (
+    pricing?.inputCostPerMillion === undefined ||
+    pricing.outputCostPerMillion === undefined
+  ) {
+    return undefined;
+  }
+  const cached = Math.min(usage.cachedTokens, usage.inputTokens);
+  const uncached = Math.max(usage.inputTokens - cached, 0);
+  const cachedRate =
+    pricing.cachedInputCostPerMillion ?? pricing.inputCostPerMillion;
+  return (
+    (uncached * pricing.inputCostPerMillion +
+      cached * cachedRate +
+      usage.outputTokens * pricing.outputCostPerMillion) /
+    1_000_000
+  );
+}
+
+export function formatTokenCount(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return "0";
+  if (tokens < 1_000) return String(Math.round(tokens));
+  if (tokens < 1_000_000) {
+    const value = tokens / 1_000;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)}K`;
+  }
+  const value = tokens / 1_000_000;
+  return `${Number.isInteger(value) ? value : value.toFixed(1).replace(/\.0$/, "")}M`;
+}
+
+export function formatUsdAmount(amount: number): string {
+  if (!Number.isFinite(amount) || amount === 0) return "$0";
+  if (amount < 0.01) return `$${amount.toFixed(4)}`;
+  if (amount < 1) return `$${amount.toFixed(3)}`;
+  return `$${amount.toFixed(2)}`;
+}
+
+/** One-line reference info (limits and prices) for a model picker row. */
+export function formatDirectModelMeta(info: DirectModelInfo): string {
+  const parts: string[] = [];
+  if (info.name) parts.push(info.name);
+  if (info.contextWindow) {
+    parts.push(`上下文 ${formatTokenCount(info.contextWindow)}`);
+  }
+  if (info.maxOutputTokens) {
+    parts.push(`最大输出 ${formatTokenCount(info.maxOutputTokens)}`);
+  }
+  if (
+    info.inputCostPerMillion !== undefined ||
+    info.outputCostPerMillion !== undefined
+  ) {
+    const pricing: string[] = [];
+    if (info.inputCostPerMillion !== undefined) {
+      pricing.push(`输入 ${formatUsdAmount(info.inputCostPerMillion)}`);
+    }
+    if (info.cachedInputCostPerMillion !== undefined) {
+      pricing.push(`缓存 ${formatUsdAmount(info.cachedInputCostPerMillion)}`);
+    }
+    if (info.outputCostPerMillion !== undefined) {
+      pricing.push(`输出 ${formatUsdAmount(info.outputCostPerMillion)}`);
+    }
+    parts.push(`${pricing.join(" · ")}/1M token`);
+  }
+  return parts.join(" · ");
 }
 
 /** Read the assistant text out of an OpenAI-compatible chat response. */

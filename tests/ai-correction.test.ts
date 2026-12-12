@@ -3,8 +3,13 @@ import { describe, it } from "node:test";
 import {
   buildCorrectionPrompt,
   correctionConfigFingerprint,
+  estimateCostUsd,
   extractChatCompletionText,
-  extractModelIds,
+  extractChatUsage,
+  extractDirectModels,
+  formatDirectModelMeta,
+  formatTokenCount,
+  formatUsdAmount,
   normalizeChatCompletionsUrl,
   normalizeModelsUrl,
   parseCorrectionResponse,
@@ -139,26 +144,166 @@ describe("normalizeModelsUrl", () => {
   });
 });
 
-describe("extractModelIds", () => {
-  it("collects, dedupes, and sorts model ids", () => {
+describe("extractDirectModels", () => {
+  it("reads limits and pricing from a Go-shaped response", () => {
+    const models = extractDirectModels({
+      data: [
+        {
+          id: "deepseek-v4.1-flash",
+          name: "DeepSeek V4.1 Flash",
+          limit: { context: 1_000_000, output: 384_000 },
+          cost: {
+            text: {
+              input: { price: 0.15, cache: { read: 0.003 } },
+              output: { price: 0.6 },
+            },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(models, [
+      {
+        id: "deepseek-v4.1-flash",
+        name: "DeepSeek V4.1 Flash",
+        contextWindow: 1_000_000,
+        maxOutputTokens: 384_000,
+        inputCostPerMillion: 0.15,
+        outputCostPerMillion: 0.6,
+        cachedInputCostPerMillion: 0.003,
+      },
+    ]);
+  });
+
+  it("reads limits and per-token pricing from an OpenRouter-shaped response", () => {
+    const models = extractDirectModels({
+      data: [
+        {
+          id: "vendor/model-x",
+          context_length: 200_000,
+          top_provider: { max_completion_tokens: 16_384 },
+          pricing: {
+            prompt: "0.000001",
+            completion: "0.000004",
+            cache_read: "0.0000001",
+          },
+        },
+      ],
+    });
+    assert.equal(models.length, 1);
+    assert.equal(models[0]?.contextWindow, 200_000);
+    assert.equal(models[0]?.maxOutputTokens, 16_384);
+    assert.equal(models[0]?.inputCostPerMillion, 1);
+    assert.equal(models[0]?.outputCostPerMillion, 4);
+    assert.ok(
+      Math.abs((models[0]?.cachedInputCostPerMillion ?? -1) - 0.1) < 1e-9,
+    );
+  });
+
+  it("dedupes and sorts by id, skipping malformed entries", () => {
+    const models = extractDirectModels({
+      data: [
+        { id: "gpt-5" },
+        { id: "claude-sonnet" },
+        { id: "gpt-5" },
+        { id: " " },
+        { name: "no-id" },
+        "plain-string",
+      ],
+    });
     assert.deepEqual(
-      extractModelIds({
-        data: [
-          { id: "gpt-5" },
-          { id: "claude-sonnet" },
-          { id: "gpt-5" },
-          { id: " " },
-          { name: "no-id" },
-          "plain-string",
-        ],
-      }),
+      models.map((model) => model.id),
       ["claude-sonnet", "gpt-5"],
     );
   });
 
   it("rejects payloads without a data list", () => {
-    assert.throws(() => extractModelIds(null), /缺少 data/);
-    assert.throws(() => extractModelIds({ models: [] }), /缺少 data/);
+    assert.throws(() => extractDirectModels(null), /缺少 data/);
+    assert.throws(() => extractDirectModels({ models: [] }), /缺少 data/);
+  });
+});
+
+describe("extractChatUsage and estimateCostUsd", () => {
+  it("reads OpenAI-style usage with cached tokens", () => {
+    assert.deepEqual(
+      extractChatUsage({
+        usage: {
+          prompt_tokens: 10_000,
+          completion_tokens: 500,
+          total_tokens: 10_500,
+          prompt_tokens_details: { cached_tokens: 4_000 },
+        },
+      }),
+      { inputTokens: 10_000, cachedTokens: 4_000, outputTokens: 500 },
+    );
+  });
+
+  it("estimates cost from per-million pricing", () => {
+    const cost = estimateCostUsd(
+      { inputTokens: 10_000, cachedTokens: 4_000, outputTokens: 500 },
+      {
+        inputCostPerMillion: 0.15,
+        outputCostPerMillion: 0.6,
+        cachedInputCostPerMillion: 0.003,
+      },
+    );
+    // (6000 * 0.15 + 4000 * 0.003 + 500 * 0.6) / 1e6
+    assert.ok(cost !== undefined && Math.abs(cost - 0.001212) < 1e-12);
+  });
+
+  it("returns undefined without complete pricing, actual cost wins", () => {
+    assert.equal(
+      estimateCostUsd(
+        { inputTokens: 100, cachedTokens: 0, outputTokens: 10 },
+        { inputCostPerMillion: 1 },
+      ),
+      undefined,
+    );
+    assert.equal(
+      estimateCostUsd(
+        { inputTokens: 100, cachedTokens: 0, outputTokens: 10, costUsd: 0.02 },
+        undefined,
+      ),
+      0.02,
+    );
+  });
+
+  it("returns undefined when usage is absent", () => {
+    assert.equal(extractChatUsage({ choices: [] }), undefined);
+    assert.equal(extractChatUsage({ usage: {} }), undefined);
+  });
+});
+
+describe("token and price formatting", () => {
+  it("formats token counts compactly", () => {
+    assert.equal(formatTokenCount(0), "0");
+    assert.equal(formatTokenCount(999), "999");
+    assert.equal(formatTokenCount(1500), "1.5K");
+    assert.equal(formatTokenCount(384_000), "384K");
+    assert.equal(formatTokenCount(1_000_000), "1M");
+    assert.equal(formatTokenCount(2_500_000), "2.5M");
+  });
+
+  it("formats USD amounts", () => {
+    assert.equal(formatUsdAmount(0), "$0");
+    assert.equal(formatUsdAmount(0.0012), "$0.0012");
+    assert.equal(formatUsdAmount(0.15), "$0.150");
+    assert.equal(formatUsdAmount(12.345), "$12.35");
+  });
+
+  it("builds the picker meta line", () => {
+    assert.equal(
+      formatDirectModelMeta({
+        id: "deepseek-v4.1-flash",
+        name: "DeepSeek V4.1 Flash",
+        contextWindow: 1_000_000,
+        maxOutputTokens: 384_000,
+        inputCostPerMillion: 0.15,
+        outputCostPerMillion: 0.6,
+        cachedInputCostPerMillion: 0.003,
+      }),
+      "DeepSeek V4.1 Flash · 上下文 1M · 最大输出 384K · 输入 $0.150 · 缓存 $0.0030 · 输出 $0.600/1M token",
+    );
+    assert.equal(formatDirectModelMeta({ id: "plain" }), "");
   });
 });
 

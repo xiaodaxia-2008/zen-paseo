@@ -47,6 +47,37 @@ export function aiCorrectionModelProviderLabel(
   return providerLabelById.get(candidateProvider) ?? candidateProvider;
 }
 
+const modelUsageSchema = z.object({
+  calls: z.number().int().min(0).default(0),
+  inputTokens: z.number().int().min(0).default(0),
+  cachedTokens: z.number().int().min(0).default(0),
+  outputTokens: z.number().int().min(0).default(0),
+  estimatedCostUsd: z.number().min(0).default(0),
+  pricedCalls: z.number().int().min(0).default(0),
+  contextWindow: z.number().int().min(0).optional(),
+  maxOutputTokens: z.number().int().min(0).optional(),
+  inputCostPerMillion: z.number().min(0).optional(),
+  outputCostPerMillion: z.number().min(0).optional(),
+  cachedInputCostPerMillion: z.number().min(0).optional(),
+});
+
+/** Persistent per-model usage totals, written by the server after each call. */
+export const aiCorrectionUsageSettings = defineSettings({
+  id: "ai-correction-usage",
+  scope: "host",
+  version: 1,
+  schema: z.object({
+    totalCalls: z.number().int().min(0).default(0),
+    totalInputTokens: z.number().int().min(0).default(0),
+    totalCachedTokens: z.number().int().min(0).default(0),
+    totalOutputTokens: z.number().int().min(0).default(0),
+    estimatedCostUsd: z.number().min(0).default(0),
+    pricedCalls: z.number().int().min(0).default(0),
+    lastRecordedAt: z.string().default(""),
+    models: z.record(z.string(), modelUsageSchema).default({}),
+  }),
+});
+
 export const aiCorrectionSettings = defineSettings({
   id: "ai-correction",
   scope: "host",
