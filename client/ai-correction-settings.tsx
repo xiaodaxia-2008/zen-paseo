@@ -234,13 +234,18 @@ export function AiCorrectionSettings({
   const usageState = useSettings(aiCorrectionUsageSettings);
   const usageValues =
     usageState.status === "ready" ? usageState.values : null;
+  // Only models that were actually called get a row; catalog-only entries
+  // (fetched for pricing, never used) stay hidden.
   const usageModelRows = usageValues
-    ? Object.entries(usageValues.models).sort(
-        (a, b) =>
-          b[1].inputTokens + b[1].outputTokens -
-          (a[1].inputTokens + a[1].outputTokens),
-      )
+    ? Object.entries(usageValues.models)
+        .filter(([, modelUsage]) => modelUsage.calls > 0)
+        .sort(
+          (a, b) =>
+            b[1].inputTokens + b[1].outputTokens -
+            (a[1].inputTokens + a[1].outputTokens),
+        )
     : [];
+  const [showUsageModelDetails, setShowUsageModelDetails] = useState(false);
 
   const historyState = useSettings(aiCorrectionHistorySettings);
   const historyValues =
@@ -644,31 +649,64 @@ export function AiCorrectionSettings({
                   {formatUsdAmount(usageValues.estimatedCostUsd)}
                 </Text>
               </SettingsRow>
-              {usageModelRows.slice(0, 10).map(([modelKey, modelUsage]) => (
-                <SettingsRow
-                  key={modelKey}
-                  label={modelKey}
-                  hint={`输入 ${formatTokenCount(modelUsage.inputTokens)} · 输出 ${formatTokenCount(modelUsage.outputTokens)} · 缓存 ${formatTokenCount(modelUsage.cachedTokens)} · ${modelUsage.calls} 次`}
+              <SettingsRow
+                label="按模型明细"
+                hint={
+                  usageModelRows.length > 0
+                    ? `只显示实际用过的 ${usageModelRows.length} 个模型。`
+                    : "暂无用过的模型。"
+                }
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showUsageModelDetails ? "收起模型明细" : "展开模型明细"
+                  }
+                  disabled={usageModelRows.length === 0}
+                  onPress={() =>
+                    setShowUsageModelDetails((open) => !open)
+                  }
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    opacity:
+                      usageModelRows.length === 0 ? 0.5 : pressed ? 0.7 : 1,
+                  })}
                 >
                   <Text
-                    style={{ color: theme.colors.foreground, fontSize: 14 }}
-                  >
-                    {formatUsdAmount(modelUsage.estimatedCostUsd)}
-                  </Text>
-                </SettingsRow>
-              ))}
-              {usageModelRows.length > 10 ? (
-                <SettingsRow label="更多模型">
-                  <Text
                     style={{
-                      color: theme.colors.foregroundMuted,
+                      color: theme.colors.accent,
                       fontSize: 14,
                     }}
                   >
-                    {`另有 ${usageModelRows.length - 10} 个模型未显示`}
+                    {showUsageModelDetails ? "收起" : "展开"}
                   </Text>
-                </SettingsRow>
-              ) : null}
+                  <Icon
+                    name={showUsageModelDetails ? "ChevronUp" : "ChevronDown"}
+                    size={16}
+                    color={theme.colors.accent}
+                  />
+                </Pressable>
+              </SettingsRow>
+              {showUsageModelDetails
+                ? usageModelRows.map(([modelKey, modelUsage]) => (
+                    <SettingsRow
+                      key={modelKey}
+                      label={modelKey}
+                      hint={`输入 ${formatTokenCount(modelUsage.inputTokens)} · 输出 ${formatTokenCount(modelUsage.outputTokens)} · 缓存 ${formatTokenCount(modelUsage.cachedTokens)} · ${modelUsage.calls} 次`}
+                    >
+                      <Text
+                        style={{
+                          color: theme.colors.foreground,
+                          fontSize: 14,
+                        }}
+                      >
+                        {formatUsdAmount(modelUsage.estimatedCostUsd)}
+                      </Text>
+                    </SettingsRow>
+                  ))
+                : null}
             </>
           ) : (
             <SettingsRow label="统计">
