@@ -6,16 +6,16 @@ import {
 import {
   SettingsAction,
   SettingsCard,
-  SettingsRow,
   SettingsSection,
   SettingsSelect,
 } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import {
   aiCorrectionSettings,
   DEFAULT_AI_CORRECTION_SYSTEM_PROMPT,
+  formatAiCorrectionModelLabel,
 } from "../shared/ai-correction-settings";
 
 const REUSE_OPTIONS = [5, 10, 20, 50].map((turns) => ({
@@ -44,6 +44,12 @@ export function AiCorrectionSettings({
   const providerEntries = providerSnapshot.data?.entries ?? [];
   const selectedProvider = providerEntries.find(
     (entry) => entry.provider === provider,
+  );
+  const providerLabelById = new Map(
+    providerEntries.map((entry) => [
+      entry.provider,
+      entry.label ?? entry.provider,
+    ]),
   );
   type ProviderId = Parameters<typeof paseo.providers.listModels>[0];
   const providerModels = useQuery({
@@ -79,11 +85,23 @@ export function AiCorrectionSettings({
     { value: "", label: provider ? "请选择模型" : "请先选择提供商" },
     ...models.map((candidate) => ({
       value: candidate.id,
-      label: candidate.label,
+      label: formatAiCorrectionModelLabel(
+        providerLabelById.get(candidate.provider) ?? candidate.provider,
+        candidate.label,
+      ),
     })),
   ];
   if (model && !modelOptions.some((option) => option.value === model)) {
-    modelOptions.push({ value: model, label: `${model}（不可用）` });
+    const unavailableLabel = provider
+      ? formatAiCorrectionModelLabel(
+          providerLabelById.get(provider) ?? provider,
+          model,
+        )
+      : model;
+    modelOptions.push({
+      value: model,
+      label: `${unavailableLabel}（不可用）`,
+    });
   }
 
   const thinkingSelectOptions = [
@@ -234,12 +252,32 @@ export function AiCorrectionSettings({
 
       <SettingsSection title="系统提示词">
         <SettingsCard>
-          <SettingsRow
-            label="后台 Agent 指令"
-            hint="保存后，下次修正会按新提示词创建后台 Agent。"
+          {/* Stacked instead of SettingsRow: the host row gives spare width to
+              the label column, leaving a multiline editor squeezed beside it. */}
+          <View
+            style={{ paddingHorizontal: 16, paddingVertical: 16, gap: 12 }}
           >
+            <View style={{ gap: 4 }}>
+              <Text
+                style={{
+                  color: theme.colors.foreground,
+                  fontSize: 16,
+                }}
+              >
+                后台 Agent 指令
+              </Text>
+              <Text
+                style={{
+                  color: theme.colors.foregroundMuted,
+                  fontSize: 14,
+                }}
+              >
+                保存后，下次修正会按新提示词创建后台 Agent。
+              </Text>
+            </View>
             <TextInput
               multiline
+              accessibilityLabel="后台 Agent 指令"
               value={systemPromptDraft}
               onChangeText={setSystemPromptDraft}
               placeholder="输入系统提示词"
@@ -247,6 +285,7 @@ export function AiCorrectionSettings({
               style={{
                 minHeight: 180,
                 width: "100%",
+                alignSelf: "stretch",
                 paddingHorizontal: 12,
                 paddingVertical: 10,
                 borderWidth: 1,
@@ -258,7 +297,7 @@ export function AiCorrectionSettings({
                 fontSize: 14,
               }}
             />
-          </SettingsRow>
+          </View>
           <SettingsAction
             label="保存提示词"
             hint={
