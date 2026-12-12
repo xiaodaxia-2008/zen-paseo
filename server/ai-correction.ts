@@ -10,10 +10,13 @@ import type { output as ZodOutput } from "zod";
 import type { aiCorrectionSettings } from "../shared/ai-correction-settings";
 import {
   type aiCorrectionRpc,
+  type directModelsRpc,
   buildCorrectionPrompt,
   correctionConfigFingerprint,
   extractChatCompletionText,
+  extractModelIds,
   normalizeChatCompletionsUrl,
+  normalizeModelsUrl,
   parseCorrectionResponse,
 } from "../shared/ai-correction";
 
@@ -220,6 +223,62 @@ async function correctViaDirectApi(
     throw new Error("直连 API 返回的不是有效 JSON");
   }
   return parseCorrectionResponse(extractChatCompletionText(payload));
+}
+
+const MODELS_FETCH_TIMEOUT_MS = 30_000;
+
+export async function fetchDirectModels({
+  baseUrl,
+  apiKey,
+}: RpcInput<typeof directModelsRpc>): Promise<{ models: string[] }> {
+  let endpoint: URL;
+  try {
+    endpoint = new URL(normalizeModelsUrl(baseUrl));
+  } catch {
+    throw new Error("直连 API 地址无效，请填写完整的接口地址");
+  }
+  if (endpoint.protocol !== "https:" && endpoint.protocol !== "http:") {
+    throw new Error("直连 API 地址无效，请填写完整的接口地址");
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), MODELS_FETCH_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "GET",
+      signal: controller.signal,
+      headers: {
+        ...(apiKey.trim()
+          ? { authorization: `Bearer ${apiKey.trim()}` }
+          : {}),
+      },
+    });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("获取模型列表超时，请稍后再试");
+    }
+    throw new Error(
+      `无法连接直连 API：${error instanceof Error ? error.message : String(error)}`,
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => "")).trim().slice(0, 300);
+    throw new Error(
+      `获取模型列表失败（HTTP ${response.status}）${detail ? `：${detail}` : ""}`,
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("接口返回的不是有效 JSON");
+  }
+  return { models: extractModelIds(payload) };
 }
 
 export async function correctInput(

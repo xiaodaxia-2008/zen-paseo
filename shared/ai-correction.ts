@@ -13,6 +13,18 @@ export const aiCorrectionRpc = defineRpc({
   }),
 });
 
+/** Fetch the model list from a direct API endpoint (key stays server-side). */
+export const directModelsRpc = defineRpc({
+  name: "ai-correction.direct-models",
+  input: z.object({
+    baseUrl: z.string().min(1).max(2_000),
+    apiKey: z.string().max(4_000),
+  }),
+  output: z.object({
+    models: z.array(z.string().min(1)).max(1_000),
+  }),
+});
+
 export interface CorrectionAgentConfig {
   provider: string;
   model: string;
@@ -98,6 +110,33 @@ export function normalizeChatCompletionsUrl(baseUrl: string): string {
   return trimmed.endsWith("/chat/completions")
     ? trimmed
     : `${trimmed}/chat/completions`;
+}
+
+/** Derive the models endpoint from a base URL or chat-completions URL. */
+export function normalizeModelsUrl(baseUrl: string): string {
+  const trimmed = baseUrl
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/chat\/completions$/, "");
+  return `${trimmed}/models`;
+}
+
+/** Read model IDs out of an OpenAI-compatible `/models` response. */
+export function extractModelIds(payload: unknown): string[] {
+  if (typeof payload !== "object" || payload === null) {
+    throw new Error("接口返回格式不符合预期（缺少 data 模型列表）");
+  }
+  const data = (payload as { data?: unknown }).data;
+  if (!Array.isArray(data)) {
+    throw new Error("接口返回格式不符合预期（缺少 data 模型列表）");
+  }
+  const ids = new Set<string>();
+  for (const entry of data) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const id = (entry as { id?: unknown }).id;
+    if (typeof id === "string" && id.trim()) ids.add(id.trim());
+  }
+  return [...ids].sort((a, b) => a.localeCompare(b));
 }
 
 /** Read the assistant text out of an OpenAI-compatible chat response. */

@@ -4,7 +4,9 @@ import {
   buildCorrectionPrompt,
   correctionConfigFingerprint,
   extractChatCompletionText,
+  extractModelIds,
   normalizeChatCompletionsUrl,
+  normalizeModelsUrl,
   parseCorrectionResponse,
 } from "../shared/ai-correction.ts";
 
@@ -114,6 +116,49 @@ describe("normalizeChatCompletionsUrl", () => {
       normalizeChatCompletionsUrl("  https://example.com/v1/chat/completions  "),
       "https://example.com/v1/chat/completions",
     );
+  });
+});
+
+describe("normalizeModelsUrl", () => {
+  it("derives the models endpoint from a base URL", () => {
+    assert.equal(
+      normalizeModelsUrl("https://api.openai.com/v1"),
+      "https://api.openai.com/v1/models",
+    );
+    assert.equal(
+      normalizeModelsUrl("https://api.openai.com/v1/"),
+      "https://api.openai.com/v1/models",
+    );
+  });
+
+  it("derives it from a full chat-completions URL", () => {
+    assert.equal(
+      normalizeModelsUrl("https://example.com/v1/chat/completions"),
+      "https://example.com/v1/models",
+    );
+  });
+});
+
+describe("extractModelIds", () => {
+  it("collects, dedupes, and sorts model ids", () => {
+    assert.deepEqual(
+      extractModelIds({
+        data: [
+          { id: "gpt-5" },
+          { id: "claude-sonnet" },
+          { id: "gpt-5" },
+          { id: " " },
+          { name: "no-id" },
+          "plain-string",
+        ],
+      }),
+      ["claude-sonnet", "gpt-5"],
+    );
+  });
+
+  it("rejects payloads without a data list", () => {
+    assert.throws(() => extractModelIds(null), /缺少 data/);
+    assert.throws(() => extractModelIds({ models: [] }), /缺少 data/);
   });
 });
 

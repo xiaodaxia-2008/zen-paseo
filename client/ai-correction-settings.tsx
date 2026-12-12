@@ -1,6 +1,7 @@
 import {
   type PluginSurfaceProps,
   usePaseo,
+  useRpc,
   useSettings,
 } from "@getpaseo/plugin/client";
 import {
@@ -12,10 +13,12 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsSelect,
+  useToast,
 } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { directModelsRpc } from "../shared/ai-correction";
 import {
   aiCorrectionModelProviderLabel,
   aiCorrectionSettings,
@@ -209,6 +212,38 @@ export function AiCorrectionSettings({
     apiKeyDraft.trim() !== savedApiKey.trim() ||
     apiModelDraft.trim() !== savedApiModel.trim();
 
+  const toast = useToast();
+  const fetchRemoteModels = useRpc(directModelsRpc);
+  const [directModels, setDirectModels] = useState<string[]>([]);
+  const [directModelPickerOpen, setDirectModelPickerOpen] = useState(false);
+  const [fetchingDirectModels, setFetchingDirectModels] = useState(false);
+
+  async function fetchModelsFromEndpoint() {
+    if (!apiBaseUrlDraft.trim()) {
+      toast.show("请先填写 API 地址", { variant: "error" });
+      return;
+    }
+    setFetchingDirectModels(true);
+    try {
+      const result = await fetchRemoteModels({
+        baseUrl: apiBaseUrlDraft.trim(),
+        apiKey: apiKeyDraft.trim(),
+      });
+      setDirectModels(result.models);
+      if (result.models.length === 0) {
+        toast.show("接口返回了空的模型列表", { variant: "error" });
+        return;
+      }
+      setDirectModelPickerOpen(true);
+    } catch (error) {
+      toast.show(error instanceof Error ? error.message : String(error), {
+        variant: "error",
+      });
+    } finally {
+      setFetchingDirectModels(false);
+    }
+  }
+
   const settingsError =
     settings.status === "error" || settings.status === "invalid"
       ? settings.error
@@ -320,6 +355,19 @@ export function AiCorrectionSettings({
                   onChangeText={setApiModelDraft}
                 />
               </View>
+              <SettingsAction
+                label="模型列表"
+                hint="用上方地址和密钥获取接口的可用模型，再直接选择填写。"
+                actionLabel={fetchingDirectModels ? "获取中…" : "获取模型"}
+                disabled={
+                  fetchingDirectModels ||
+                  !apiBaseUrlDraft.trim() ||
+                  settings.saving
+                }
+                onPress={() => {
+                  void fetchModelsFromEndpoint();
+                }}
+              />
               <SettingsSelect
                 label="推理强度"
                 hint="发送给接口的 reasoning_effort；不支持的接口可能会忽略或拒绝该参数。"
@@ -618,6 +666,68 @@ export function AiCorrectionSettings({
                     }}
                   >
                     {item.label}
+                  </Text>
+                </Pressable>
+              );
+            }}
+          />
+        </Modal.Content>
+      </Modal>
+
+      <Modal
+        title="选择模型（直连 API）"
+        open={directModelPickerOpen}
+        onOpenChange={setDirectModelPickerOpen}
+      >
+        <Modal.Content
+          scrollable={false}
+          contentContainerStyle={{ padding: 0, gap: 0 }}
+        >
+          <FlatList
+            style={{ flex: 1, minHeight: 0 }}
+            data={directModels}
+            keyExtractor={(item) => item}
+            renderItem={({ item }) => {
+              const selected = item === apiModelDraft.trim();
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={item}
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    setApiModelDraft(item);
+                    setDirectModelPickerOpen(false);
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
+                    backgroundColor: pressed
+                      ? theme.colors.surface2
+                      : "transparent",
+                  })}
+                >
+                  {selected ? (
+                    <Icon
+                      name="Check"
+                      size={16}
+                      color={theme.colors.accent}
+                    />
+                  ) : (
+                    <View style={{ width: 16, height: 16 }} />
+                  )}
+                  <Text
+                    style={{
+                      flexShrink: 1,
+                      color: selected
+                        ? theme.colors.accent
+                        : theme.colors.foreground,
+                      fontSize: 15,
+                    }}
+                  >
+                    {item}
                   </Text>
                 </Pressable>
               );
