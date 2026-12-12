@@ -1,7 +1,7 @@
 {
   "id": "zen-paseo",
   "name": "zen-paseo",
-  "description": "Corrects agent chat input with a dedicated Paseo agent and opens file references at the target line.",
+  "description": "Proofreads composer text with a configurable agent or direct model API, learns hotwords from correction history, tracks token usage and estimated cost, and opens file references at the target line.",
   "media": [],
   "requirements": {
     "paseo": ">=0.20.2",
