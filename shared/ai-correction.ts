@@ -121,7 +121,7 @@ export function applyHotwords(
   template: string,
   hotwords: readonly string[],
 ): string {
-  const joined = hotwords.length > 0 ? hotwords.join("、") : "（暂无）";
+  const joined = hotwords.length > 0 ? hotwords.join(" ") : "（暂无）";
   return template.replace(HOTWORDS_PLACEHOLDER_PATTERN, joined);
 }
 
@@ -152,7 +152,7 @@ export function buildCorrectionPrompt(
 ): string {
   const values: Record<string, string> = {
     context,
-    hotwords: hotwords.join("、"),
+    hotwords: hotwords.join(" "),
     input: text,
   };
   return CORRECTION_USER_PROMPT_TEMPLATE.replace(

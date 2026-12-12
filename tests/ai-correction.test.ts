@@ -40,7 +40,7 @@ describe("buildCorrectionPrompt", () => {
       "Paseo",
       "OpenCode Go",
     ]);
-    assert.match(prompt, /<hotwords>\nPaseo、OpenCode Go\n<\/hotwords>/);
+    assert.match(prompt, /<hotwords>\nPaseo OpenCode Go\n<\/hotwords>/);
   });
 
   it("inserts provided context inside the context tag", () => {
@@ -61,7 +61,7 @@ describe("hotword placeholders", () => {
     assert.equal(hasHotwordsPlaceholder("没有占位符"), false);
     assert.equal(
       applyHotwords("热词：{{hotwords}}，再次：{{ hotwords }}", ["甲", "乙"]),
-      "热词：甲、乙，再次：甲、乙",
+      "热词：甲 乙，再次：甲 乙",
     );
   });
 

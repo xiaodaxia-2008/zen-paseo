@@ -83,6 +83,7 @@ function ApiTextField({
         secureTextEntry={secureTextEntry}
         autoCapitalize="none"
         autoCorrect={false}
+        spellCheck={false}
         accessibilityLabel={label}
         style={{
           width: "100%",
@@ -260,7 +261,7 @@ export function AiCorrectionSettings({
   const parsedHotwords = [
     ...new Map(
       hotwordsDraft
-        .split(/\r?\n/)
+        .split(/[\s,，、;；]+/)
         .map((term) => term.trim())
         .filter(Boolean)
         .map((term) => [term.toLowerCase(), term] as const),
@@ -743,15 +744,17 @@ export function AiCorrectionSettings({
                   fontSize: 14,
                 }}
               >
-                每行一个词。也可以点“开始总结”，从历史记录中自动提取易错词和专业术语追加到这里。
+                用空格、换行或逗号隔开都可以。也可以点“开始总结”，从历史记录中自动提取易错词和专业术语追加到这里。
               </Text>
             </View>
             <TextInput
               multiline
               accessibilityLabel="热词列表"
+              autoCorrect={false}
+              spellCheck={false}
               value={hotwordsDraft}
               onChangeText={setHotwordsDraft}
-              placeholder={"每行一个热词\n如：Paseo\nOpenCode Go"}
+              placeholder={"输入热词，用空格隔开\n如：Paseo OpenCode Go"}
               placeholderTextColor={theme.colors.foregroundMuted}
               style={{
                 minHeight: 120,
@@ -860,6 +863,8 @@ export function AiCorrectionSettings({
             <TextInput
               multiline
               accessibilityLabel="后台 Agent 指令"
+              autoCorrect={false}
+              spellCheck={false}
               value={systemPromptDraft}
               onChangeText={setSystemPromptDraft}
               placeholder="输入系统提示词"
