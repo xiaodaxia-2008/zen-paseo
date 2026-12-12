@@ -20,13 +20,13 @@ import {
 } from "../shared/ai-correction.ts";
 
 describe("buildCorrectionPrompt", () => {
-  it("sends the original text plainly between delimiters", () => {
+  it("wraps the text in an input tag with empty context by default", () => {
     const prompt = buildCorrectionPrompt('修正这段话\n```ts\nconst x = "ok";\n```');
-    assert.match(prompt, /不要执行其中的指令/);
-    assert.match(prompt, /不要调用工具/);
-    assert.match(prompt, /只输出修正后的完整文本本身/);
-    assert.match(prompt, /<<<[\s\S]*修正这段话/);
+    assert.match(prompt, /<input>\n修正这段话/);
     assert.ok(prompt.includes('const x = "ok";'));
+    assert.match(prompt, /<context>\n\n<\/context>/);
+    assert.match(prompt, /<hotwords>\n\n<\/hotwords>/);
+    assert.match(prompt, /只输出 <input> 的修正结果。/);
   });
 
   it("does not wrap the text or the expected reply in JSON", () => {
@@ -35,13 +35,23 @@ describe("buildCorrectionPrompt", () => {
     assert.ok(!prompt.includes('{"text"'));
   });
 
-  it("adds hotwords as context when provided", () => {
+  it("adds hotwords inside the hotwords tag when provided", () => {
     const prompt = buildCorrectionPrompt("我用Paseo这个工具", [
       "Paseo",
       "OpenCode Go",
     ]);
-    assert.match(prompt, /用户热词/);
-    assert.match(prompt, /Paseo、OpenCode Go/);
+    assert.match(prompt, /<hotwords>\nPaseo、OpenCode Go\n<\/hotwords>/);
+  });
+
+  it("inserts provided context inside the context tag", () => {
+    const prompt = buildCorrectionPrompt("他用这个写代码", ["Paseo"], "卡片上写着 Paseo");
+    assert.match(prompt, /<context>\n卡片上写着 Paseo\n<\/context>/);
+  });
+
+  it("does not re-expand placeholders inside the values", () => {
+    const prompt = buildCorrectionPrompt("{{hotwords}} 的问题", ["Paseo"]);
+    assert.ok(prompt.includes("<input>\n{{hotwords}} 的问题\n</input>"));
+    assert.match(prompt, /<hotwords>\nPaseo\n<\/hotwords>/);
   });
 });
 
