@@ -253,7 +253,7 @@ export function AiCorrectionSettings({
     historyState.status === "ready"
       ? historyState.values
       : { entries: [], summarizedCount: 0, hotwords: [] as string[] };
-  const savedHotwordsText = historyValues.hotwords.join(" ");
+  const savedHotwordsText = historyValues.hotwords.join("，");
   const [hotwordsDraft, setHotwordsDraft] = useState(savedHotwordsText);
   useEffect(() => {
     setHotwordsDraft(savedHotwordsText);
