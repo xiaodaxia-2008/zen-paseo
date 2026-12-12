@@ -4,10 +4,11 @@ This plugin adds AI-assisted input correction and makes file references with lin
 
 ## How it works
 
-1. Choose a dedicated correction agent in the plugin settings.
+1. Choose a provider, model, thinking level, reuse limit, and editable system prompt in the plugin settings.
 2. Use the sparkle button in an agent chat composer, or its configurable keyboard shortcut, to correct the current input without sending it to the active chat agent.
-3. The plugin asks the selected agent for a validated correction and replaces the composer only if the user has not edited it while waiting.
-4. A client timeline transformer also detects file references with line numbers and adds clickable file chips below assistant messages.
+3. The plugin creates and reuses its own hidden background agent, rotating it when its configuration changes or it reaches the reuse limit.
+4. The plugin asks the background agent for a validated correction and replaces the composer only if the user has not edited it while waiting.
+5. A client timeline transformer also detects file references with line numbers and adds clickable file chips below assistant messages.
 
 ## Supported platforms and versions
 
@@ -16,7 +17,7 @@ This plugin adds AI-assisted input correction and makes file references with lin
 
 ## Capabilities and limits
 
-- AI correction sends the current composer text to the selected Paseo agent and records the request in that agent's conversation history.
-- The correction agent must be idle. The plugin does not interrupt running work or approve permission requests.
+- AI correction sends the current composer text to a plugin-managed background agent in a temporary working directory.
+- The plugin reuses that agent only up to the configured turn limit and does not interrupt running work or approve permission requests.
 - Correction results are validated before they can replace the composer, and concurrent user edits are never overwritten.
 - Fenced code blocks and HTTP/HTTPS URLs are ignored to avoid false positives.
