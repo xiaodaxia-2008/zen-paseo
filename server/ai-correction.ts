@@ -21,6 +21,9 @@ const ROLE_LABEL = "zen-paseo.role";
 const ROLE_VALUE = "ai-correction";
 const CONFIG_LABEL = "zen-paseo.config";
 const USES_METADATA = "zen-paseo.aiCorrectionUses";
+const WORKSPACE_METADATA = "zen-paseo.aiCorrectionWorkspace";
+const WORKSPACE_VALUE = "ai-correction";
+const MANAGED_TITLE = "zen-paseo AI 修正";
 const busyConfigurations = new Set<string>();
 
 type SettingsValues = ZodOutput<typeof aiCorrectionSettings.schema>;
@@ -42,20 +45,48 @@ async function archiveQuietly(agent: AgentHandle): Promise<void> {
   }
 }
 
+type WorkspaceHandle = ReturnType<PaseoApi["workspaces"]["ref"]>;
+
+/**
+ * Find or create the one visible workspace that hosts every correction
+ * agent. Creating an agent from a bare cwd makes a fresh workspace each
+ * time, so rotations must go through this shared workspace instead.
+ */
+async function findOrCreateManagedWorkspace(
+  paseo: PaseoApi,
+): Promise<WorkspaceHandle> {
+  await mkdir(CORRECTION_DIRECTORY, { recursive: true });
+  const listed = await paseo.workspaces.list({ page: { limit: 100 } });
+  const existing = listed.entries.find(
+    (entry) =>
+      !entry.archivingAt &&
+      entry.background !== true &&
+      (entry.metadata?.[WORKSPACE_METADATA] === WORKSPACE_VALUE ||
+        ((entry.title === MANAGED_TITLE || entry.name === MANAGED_TITLE) &&
+          entry.projectRootPath === CORRECTION_DIRECTORY)),
+  );
+  if (existing) return paseo.workspaces.ref(existing);
+
+  return paseo.workspaces.create({
+    source: { kind: "directory", path: CORRECTION_DIRECTORY },
+    title: MANAGED_TITLE,
+    metadata: { [WORKSPACE_METADATA]: WORKSPACE_VALUE },
+  });
+}
+
 async function createManagedAgent(
   paseo: PaseoApi,
   settings: SettingsValues,
   fingerprint: string,
 ): Promise<AgentHandle> {
-  await mkdir(CORRECTION_DIRECTORY, { recursive: true });
   const providerAndModel = settings.model.startsWith(`${settings.provider}/`)
     ? settings.model
     : `${settings.provider}/${settings.model}`;
+  const workspace = await findOrCreateManagedWorkspace(paseo);
 
-  return paseo.agents.create({
-    cwd: CORRECTION_DIRECTORY,
-    title: "zen-paseo AI 修正",
-    background: true,
+  return workspace.agents.create({
+    title: MANAGED_TITLE,
+    background: false,
     config: {
       provider: providerAndModel,
       thinkingOptionId: settings.thinkingOptionId || undefined,
@@ -101,13 +132,16 @@ async function getManagedAgent(
     const agent = paseo.agents.ref(matchingAgent);
     const refreshed = await agent.refresh();
     if (refreshed && !agent.archivedAt) {
-      const useCount = readUseCount(refreshed.agent);
-      if (agent.status === "idle" && useCount < settings.maxReuseTurns) {
-        await mkdir(CORRECTION_DIRECTORY, { recursive: true });
-        return { agent, useCount };
-      }
       if (agent.status === "running" || agent.status === "initializing") {
         throw new Error("AI 修正 Agent 当前正忙，请稍后再试");
+      }
+      // Visibility is fixed at creation, so a legacy hidden agent cannot be
+      // shown in place; retire it and let the caller create a visible one.
+      if (refreshed.agent.background !== true) {
+        const useCount = readUseCount(refreshed.agent);
+        if (useCount < settings.maxReuseTurns) {
+          return { agent, useCount };
+        }
       }
       await archiveQuietly(agent);
     }

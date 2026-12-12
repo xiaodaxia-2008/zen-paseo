@@ -6,7 +6,7 @@ This plugin adds AI-assisted input correction and makes file references with lin
 
 1. Choose a provider, model, thinking level, reuse limit, and editable system prompt in the plugin settings.
 2. Use the sparkle button in an agent chat composer, or its configurable keyboard shortcut, to correct the current input without sending it to the active chat agent.
-3. The plugin creates and reuses its own hidden background agent, rotating it when its configuration changes or it reaches the reuse limit.
+3. The plugin creates and reuses its own agent in a dedicated visible workspace, rotating it when its configuration changes or it reaches the reuse limit.
 4. The plugin asks the background agent for a validated correction and replaces the composer only if the user has not edited it while waiting.
 5. A client timeline transformer also detects file references with line numbers and adds clickable file chips below assistant messages.
 
