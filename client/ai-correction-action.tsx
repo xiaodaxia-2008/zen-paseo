@@ -8,6 +8,7 @@ import {
 import { Action, ComposerPill } from "@getpaseo/plugin/client/ui";
 import { useRef } from "react";
 import { aiCorrectionRpc } from "../shared/ai-correction";
+import { isAgentChatComposer } from "../shared/composer-context";
 
 export type ComposerResolver = () => PluginComposer | undefined;
 export type CorrectText = (text: string) => Promise<{ text: string }>;
@@ -47,7 +48,9 @@ export function AiCorrectionAction() {
   composerRef.current = composer;
   const correctText = useRpc(aiCorrectionRpc);
 
-  if (composer.context !== "agent") {
+  // A newly opened Agent uses a draft composer until its first message is sent.
+  // Keep the correction action visible there, while excluding New workspace.
+  if (!isAgentChatComposer(composer.context)) {
     return null;
   }
 
