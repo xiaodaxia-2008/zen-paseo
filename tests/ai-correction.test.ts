@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import {
   buildCorrectionPrompt,
   correctionConfigFingerprint,
+  extractChatCompletionText,
+  normalizeChatCompletionsUrl,
   parseCorrectionResponse,
 } from "../shared/ai-correction.ts";
 
@@ -92,5 +94,64 @@ describe("parseCorrectionResponse", () => {
     assert.throws(() => parseCorrectionResponse(""), /没有返回任何内容/);
     assert.throws(() => parseCorrectionResponse("  \n "), /没有返回任何内容/);
     assert.throws(() => parseCorrectionResponse('{"text":""}'), /没有返回任何内容/);
+  });
+});
+
+describe("normalizeChatCompletionsUrl", () => {
+  it("appends the completions path to a base URL", () => {
+    assert.equal(
+      normalizeChatCompletionsUrl("https://api.openai.com/v1"),
+      "https://api.openai.com/v1/chat/completions",
+    );
+    assert.equal(
+      normalizeChatCompletionsUrl("https://api.openai.com/v1/"),
+      "https://api.openai.com/v1/chat/completions",
+    );
+  });
+
+  it("keeps a full endpoint and trims whitespace", () => {
+    assert.equal(
+      normalizeChatCompletionsUrl("  https://example.com/v1/chat/completions  "),
+      "https://example.com/v1/chat/completions",
+    );
+  });
+});
+
+describe("extractChatCompletionText", () => {
+  it("reads a plain string content", () => {
+    assert.equal(
+      extractChatCompletionText({
+        choices: [{ message: { content: "你好世界" } }],
+      }),
+      "你好世界",
+    );
+  });
+
+  it("joins text parts from an array content", () => {
+    assert.equal(
+      extractChatCompletionText({
+        choices: [
+          {
+            message: {
+              content: [
+                { type: "text", text: "你好" },
+                { type: "image_url", image_url: { url: "x" } },
+                { type: "text", text: "世界" },
+              ],
+            },
+          },
+        ],
+      }),
+      "你好世界",
+    );
+  });
+
+  it("rejects malformed payloads", () => {
+    assert.throws(() => extractChatCompletionText(null), /格式不符合预期/);
+    assert.throws(() => extractChatCompletionText({}), /没有内容/);
+    assert.throws(
+      () => extractChatCompletionText({ choices: [{ message: {} }] }),
+      /格式不符合预期/,
+    );
   });
 });

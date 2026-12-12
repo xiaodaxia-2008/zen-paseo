@@ -12,6 +12,8 @@ import {
   type aiCorrectionRpc,
   buildCorrectionPrompt,
   correctionConfigFingerprint,
+  extractChatCompletionText,
+  normalizeChatCompletionsUrl,
   parseCorrectionResponse,
 } from "../shared/ai-correction";
 
@@ -45,33 +47,26 @@ async function archiveQuietly(agent: AgentHandle): Promise<void> {
   }
 }
 
-type WorkspaceHandle = ReturnType<PaseoApi["workspaces"]["ref"]>;
-
 /**
- * Find or create the one visible workspace that hosts every correction
- * agent. Creating an agent from a bare cwd makes a fresh workspace each
- * time, so rotations must go through this shared workspace instead.
+ * Archiving the dedicated visible workspace created by an earlier version,
+ * so correction conversations stay out of the workspace sidebar again.
  */
-async function findOrCreateManagedWorkspace(
-  paseo: PaseoApi,
-): Promise<WorkspaceHandle> {
-  await mkdir(CORRECTION_DIRECTORY, { recursive: true });
-  const listed = await paseo.workspaces.list({ page: { limit: 100 } });
-  const existing = listed.entries.find(
-    (entry) =>
-      !entry.archivingAt &&
-      entry.background !== true &&
-      (entry.metadata?.[WORKSPACE_METADATA] === WORKSPACE_VALUE ||
-        ((entry.title === MANAGED_TITLE || entry.name === MANAGED_TITLE) &&
-          entry.projectRootPath === CORRECTION_DIRECTORY)),
-  );
-  if (existing) return paseo.workspaces.ref(existing);
-
-  return paseo.workspaces.create({
-    source: { kind: "directory", path: CORRECTION_DIRECTORY },
-    title: MANAGED_TITLE,
-    metadata: { [WORKSPACE_METADATA]: WORKSPACE_VALUE },
-  });
+async function archiveLegacyVisibleWorkspace(paseo: PaseoApi): Promise<void> {
+  try {
+    const listed = await paseo.workspaces.list({ page: { limit: 100 } });
+    const entry = listed.entries.find(
+      (candidate) =>
+        !candidate.archivingAt &&
+        candidate.background !== true &&
+        (candidate.metadata?.[WORKSPACE_METADATA] === WORKSPACE_VALUE ||
+          ((candidate.title === MANAGED_TITLE ||
+            candidate.name === MANAGED_TITLE) &&
+            candidate.projectRootPath === CORRECTION_DIRECTORY)),
+    );
+    if (entry) await paseo.workspaces.ref(entry).archive();
+  } catch {
+    // Best effort: a leftover empty workspace is harmless.
+  }
 }
 
 async function createManagedAgent(
@@ -79,14 +74,16 @@ async function createManagedAgent(
   settings: SettingsValues,
   fingerprint: string,
 ): Promise<AgentHandle> {
+  await mkdir(CORRECTION_DIRECTORY, { recursive: true });
+  await archiveLegacyVisibleWorkspace(paseo);
   const providerAndModel = settings.model.startsWith(`${settings.provider}/`)
     ? settings.model
     : `${settings.provider}/${settings.model}`;
-  const workspace = await findOrCreateManagedWorkspace(paseo);
 
-  return workspace.agents.create({
+  return paseo.agents.create({
+    cwd: CORRECTION_DIRECTORY,
     title: MANAGED_TITLE,
-    background: false,
+    background: true,
     config: {
       provider: providerAndModel,
       thinkingOptionId: settings.thinkingOptionId || undefined,
@@ -135,9 +132,10 @@ async function getManagedAgent(
       if (agent.status === "running" || agent.status === "initializing") {
         throw new Error("AI 修正 Agent 当前正忙，请稍后再试");
       }
-      // Visibility is fixed at creation, so a legacy hidden agent cannot be
-      // shown in place; retire it and let the caller create a visible one.
-      if (refreshed.agent.background !== true) {
+      // Visibility is fixed at creation: a legacy visible agent is retired
+      // in favour of a hidden background one so correction conversations
+      // stay out of the workspace.
+      if (refreshed.agent.background === true) {
         const useCount = readUseCount(refreshed.agent);
         if (useCount < settings.maxReuseTurns) {
           return { agent, useCount };
@@ -153,6 +151,77 @@ async function getManagedAgent(
   };
 }
 
+async function correctViaDirectApi(
+  values: SettingsValues,
+  text: string,
+): Promise<string> {
+  const baseUrl = values.apiBaseUrl.trim();
+  const model = values.apiModel.trim();
+  if (!baseUrl || !model) {
+    throw new Error("请先在 zen-paseo 插件设置中填写直连 API 地址和模型");
+  }
+
+  let endpoint: URL;
+  try {
+    endpoint = new URL(normalizeChatCompletionsUrl(baseUrl));
+  } catch {
+    throw new Error("直连 API 地址无效，请填写完整的接口地址");
+  }
+  if (endpoint.protocol !== "https:" && endpoint.protocol !== "http:") {
+    throw new Error("直连 API 地址无效，请填写完整的接口地址");
+  }
+
+  const apiKey = values.apiKey.trim();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), RUN_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "content-type": "application/json",
+        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: values.systemPrompt },
+          { role: "user", content: buildCorrectionPrompt(text) },
+        ],
+        stream: false,
+        ...(values.apiReasoningEffort
+          ? { reasoning_effort: values.apiReasoningEffort }
+          : {}),
+      }),
+    });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("直连 API 调用超时，请稍后再试");
+    }
+    throw new Error(
+      `无法连接直连 API：${error instanceof Error ? error.message : String(error)}`,
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => "")).trim().slice(0, 300);
+    throw new Error(
+      `直连 API 调用失败（HTTP ${response.status}）${detail ? `：${detail}` : ""}`,
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("直连 API 返回的不是有效 JSON");
+  }
+  return parseCorrectionResponse(extractChatCompletionText(payload));
+}
+
 export async function correctInput(
   { text }: RpcInput<typeof aiCorrectionRpc>,
   paseo: PaseoApi,
@@ -164,6 +233,9 @@ export async function correctInput(
   }
 
   const values = currentSettings.values;
+  if (values.backend === "direct") {
+    return { text: await correctViaDirectApi(values, text) };
+  }
   if (!values.provider || !values.model) {
     throw new Error("请先在 zen-paseo 插件设置中选择提供商和模型");
   }

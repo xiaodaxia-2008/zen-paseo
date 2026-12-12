@@ -50,8 +50,13 @@ export function aiCorrectionModelProviderLabel(
 export const aiCorrectionSettings = defineSettings({
   id: "ai-correction",
   scope: "host",
-  version: 3,
+  version: 4,
   schema: z.object({
+    backend: z.enum(["agent", "direct"]).default("agent"),
+    apiBaseUrl: z.string().default(""),
+    apiKey: z.string().default(""),
+    apiModel: z.string().default(""),
+    apiReasoningEffort: z.string().default(""),
     provider: z.string().default(""),
     model: z.string().default(""),
     thinkingOptionId: z.string().default(""),

@@ -91,3 +91,39 @@ export function parseCorrectionResponse(response: string): string {
 
   return trimmed;
 }
+
+/** Accept either an API base URL or a full chat-completions endpoint. */
+export function normalizeChatCompletionsUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  return trimmed.endsWith("/chat/completions")
+    ? trimmed
+    : `${trimmed}/chat/completions`;
+}
+
+/** Read the assistant text out of an OpenAI-compatible chat response. */
+export function extractChatCompletionText(payload: unknown): string {
+  if (typeof payload !== "object" || payload === null) {
+    throw new Error("直连 API 响应格式不符合预期");
+  }
+  const choices = (payload as { choices?: unknown }).choices;
+  if (!Array.isArray(choices) || choices.length === 0) {
+    throw new Error("直连 API 响应中没有内容");
+  }
+  const message = (choices[0] as { message?: { content?: unknown } })?.message;
+  const content = message?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    const text = content
+      .filter(
+        (part): part is { type: "text"; text: string } =>
+          typeof part === "object" &&
+          part !== null &&
+          (part as { type?: unknown }).type === "text" &&
+          typeof (part as { text?: unknown }).text === "string",
+      )
+      .map((part) => part.text)
+      .join("");
+    if (text) return text;
+  }
+  throw new Error("直连 API 响应格式不符合预期");
+}

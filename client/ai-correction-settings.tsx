@@ -28,6 +28,66 @@ const REUSE_OPTIONS = [5, 10, 20, 50].map((turns) => ({
   label: `${turns} 轮`,
 }));
 
+const REASONING_OPTIONS = [
+  { value: "", label: "模型默认" },
+  ...["minimal", "low", "medium", "high"].map((effort) => ({
+    value: effort,
+    label: effort,
+  })),
+];
+
+function ApiTextField({
+  label,
+  hint,
+  value,
+  placeholder,
+  secureTextEntry,
+  foreground,
+  foregroundMuted,
+  border,
+  surface0,
+  onChangeText,
+}: {
+  label: string;
+  hint: string;
+  value: string;
+  placeholder: string;
+  secureTextEntry?: boolean;
+  foreground: string;
+  foregroundMuted: string;
+  border: string;
+  surface0: string;
+  onChangeText(text: string): void;
+}) {
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: foreground, fontSize: 16 }}>{label}</Text>
+      <Text style={{ color: foregroundMuted, fontSize: 14 }}>{hint}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={foregroundMuted}
+        secureTextEntry={secureTextEntry}
+        autoCapitalize="none"
+        autoCorrect={false}
+        accessibilityLabel={label}
+        style={{
+          width: "100%",
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          borderWidth: 1,
+          borderColor: border,
+          borderRadius: 8,
+          color: foreground,
+          backgroundColor: surface0,
+          fontSize: 14,
+        }}
+      />
+    </View>
+  );
+}
+
 function errorMessage(error: unknown): string | null {
   if (!error) return null;
   return error instanceof Error ? error.message : String(error);
@@ -130,6 +190,25 @@ export function AiCorrectionSettings({
     setSystemPromptDraft(savedSystemPrompt);
   }, [savedSystemPrompt]);
 
+  const backend = settings.status === "ready" ? settings.values.backend : "agent";
+  const savedApiBaseUrl =
+    settings.status === "ready" ? settings.values.apiBaseUrl : "";
+  const savedApiKey = settings.status === "ready" ? settings.values.apiKey : "";
+  const savedApiModel =
+    settings.status === "ready" ? settings.values.apiModel : "";
+  const [apiBaseUrlDraft, setApiBaseUrlDraft] = useState(savedApiBaseUrl);
+  const [apiKeyDraft, setApiKeyDraft] = useState(savedApiKey);
+  const [apiModelDraft, setApiModelDraft] = useState(savedApiModel);
+  useEffect(() => {
+    setApiBaseUrlDraft(savedApiBaseUrl);
+    setApiKeyDraft(savedApiKey);
+    setApiModelDraft(savedApiModel);
+  }, [savedApiBaseUrl, savedApiKey, savedApiModel]);
+  const apiConfigDirty =
+    apiBaseUrlDraft.trim() !== savedApiBaseUrl.trim() ||
+    apiKeyDraft.trim() !== savedApiKey.trim() ||
+    apiModelDraft.trim() !== savedApiModel.trim();
+
   const settingsError =
     settings.status === "error" || settings.status === "invalid"
       ? settings.error
@@ -142,6 +221,11 @@ export function AiCorrectionSettings({
 
   async function savePatch(
     patch: Partial<{
+      backend: "agent" | "direct";
+      apiBaseUrl: string;
+      apiKey: string;
+      apiModel: string;
+      apiReasoningEffort: string;
       provider: string;
       model: string;
       thinkingOptionId: string;
@@ -178,6 +262,103 @@ export function AiCorrectionSettings({
         info="插件按此配置自动创建隐藏的后台 Agent，并在达到复用上限后自动轮换。"
       >
         <SettingsCard>
+          <SettingsSelect
+            label="调用方式"
+            hint="直连模式由插件服务端直接调用模型接口，不启动智能体，响应更快；需要填写接口地址、密钥和模型。"
+            error={settingsError}
+            value={backend}
+            options={[
+              { value: "agent", label: "Paseo 智能体" },
+              { value: "direct", label: "直连模型 API" },
+            ]}
+            disabled={settings.status !== "ready" || settings.saving}
+            onValueChange={(nextBackend) => {
+              void savePatch({ backend: nextBackend });
+            }}
+          />
+          {backend === "direct" ? (
+            <>
+              <View
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 16,
+                  gap: 16,
+                }}
+              >
+                <ApiTextField
+                  label="API 地址"
+                  hint="如 https://api.openai.com/v1，或完整的 /chat/completions 地址。"
+                  value={apiBaseUrlDraft}
+                  placeholder="https://api.openai.com/v1"
+                  foreground={theme.colors.foreground}
+                  foregroundMuted={theme.colors.foregroundMuted}
+                  border={theme.colors.border}
+                  surface0={theme.colors.surface0}
+                  onChangeText={setApiBaseUrlDraft}
+                />
+                <ApiTextField
+                  label="API 密钥"
+                  hint="保存在此 Host 的插件设置中，仅服务端调用时使用；本地接口无密钥时可留空。"
+                  value={apiKeyDraft}
+                  placeholder="sk-..."
+                  secureTextEntry
+                  foreground={theme.colors.foreground}
+                  foregroundMuted={theme.colors.foregroundMuted}
+                  border={theme.colors.border}
+                  surface0={theme.colors.surface0}
+                  onChangeText={setApiKeyDraft}
+                />
+                <ApiTextField
+                  label="模型"
+                  hint="以接口提供方给出的模型名为准，如 gpt-5。"
+                  value={apiModelDraft}
+                  placeholder="gpt-5"
+                  foreground={theme.colors.foreground}
+                  foregroundMuted={theme.colors.foregroundMuted}
+                  border={theme.colors.border}
+                  surface0={theme.colors.surface0}
+                  onChangeText={setApiModelDraft}
+                />
+              </View>
+              <SettingsSelect
+                label="推理强度"
+                hint="发送给接口的 reasoning_effort；不支持的接口可能会忽略或拒绝该参数。"
+                value={
+                  settings.status === "ready"
+                    ? settings.values.apiReasoningEffort
+                    : ""
+                }
+                options={REASONING_OPTIONS}
+                disabled={settings.status !== "ready" || settings.saving}
+                onValueChange={(apiReasoningEffort) => {
+                  void savePatch({ apiReasoningEffort });
+                }}
+              />
+              <SettingsAction
+                label="保存 API 配置"
+                hint={
+                  apiConfigDirty ? "有尚未保存的修改。" : "当前内容已保存。"
+                }
+                error={settingsError}
+                actionLabel={settings.saving ? "保存中…" : "保存"}
+                disabled={
+                  settings.status !== "ready" ||
+                  settings.saving ||
+                  !apiBaseUrlDraft.trim() ||
+                  !apiModelDraft.trim() ||
+                  !apiConfigDirty
+                }
+                onPress={() => {
+                  void savePatch({
+                    apiBaseUrl: apiBaseUrlDraft.trim(),
+                    apiKey: apiKeyDraft.trim(),
+                    apiModel: apiModelDraft.trim(),
+                  });
+                }}
+              />
+            </>
+          ) : (
+            <>
           <SettingsSelect
             label="提供商"
             hint="使用当前 Host 已配置并可用的提供商。"
@@ -295,6 +476,8 @@ export function AiCorrectionSettings({
               ]);
             }}
           />
+            </>
+          )}
         </SettingsCard>
       </SettingsSection>
 
