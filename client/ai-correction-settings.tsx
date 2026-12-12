@@ -253,7 +253,7 @@ export function AiCorrectionSettings({
     historyState.status === "ready"
       ? historyState.values
       : { entries: [], summarizedCount: 0, hotwords: [] as string[] };
-  const savedHotwordsText = historyValues.hotwords.join("\n");
+  const savedHotwordsText = historyValues.hotwords.join(" ");
   const [hotwordsDraft, setHotwordsDraft] = useState(savedHotwordsText);
   useEffect(() => {
     setHotwordsDraft(savedHotwordsText);
@@ -267,7 +267,8 @@ export function AiCorrectionSettings({
         .map((term) => [term.toLowerCase(), term] as const),
     ).values(),
   ].slice(0, 300);
-  const hotwordsDirty = parsedHotwords.join("\n") !== savedHotwordsText;
+  const hotwordsDirty =
+    parsedHotwords.join("\n") !== historyValues.hotwords.join("\n");
   const pendingHistoryCount =
     historyValues.entries.length - historyValues.summarizedCount;
   const summarizeHotwords = useRpc(summarizeHotwordsRpc);
