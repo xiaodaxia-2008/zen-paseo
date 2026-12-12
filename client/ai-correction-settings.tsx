@@ -4,14 +4,18 @@ import {
   useSettings,
 } from "@getpaseo/plugin/client";
 import {
+  FlatList,
+  Icon,
+  Modal,
   SettingsAction,
   SettingsCard,
+  SettingsRow,
   SettingsSection,
   SettingsSelect,
 } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import {
   aiCorrectionModelProviderLabel,
   aiCorrectionSettings,
@@ -149,6 +153,24 @@ export function AiCorrectionSettings({
     return settings.save({ ...settings.values, ...patch }, settings.revision);
   }
 
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const selectedModelLabel =
+    modelOptions.find((option) => option.value === model)?.label ??
+    (provider ? "请选择模型" : "请先选择提供商");
+  const modelPickerDisabled =
+    settings.status !== "ready" ||
+    !provider ||
+    providerModels.isFetching ||
+    settings.saving;
+
+  function selectModel(nextModel: string) {
+    const definition = models.find((candidate) => candidate.id === nextModel);
+    void savePatch({
+      model: nextModel,
+      thinkingOptionId: definition?.defaultThinkingOptionId ?? "",
+    });
+  }
+
   return (
     <View style={{ gap: layout.compact ? 16 : 20 }}>
       <SettingsSection
@@ -175,28 +197,49 @@ export function AiCorrectionSettings({
               });
             }}
           />
-          <SettingsSelect
+          {/* Not SettingsSelect: the host dropdown has no height cap or
+              scrolling, so a long model list overflows off-screen. Open a
+              bounded, scrollable picker instead. */}
+          <SettingsRow
             label="模型"
             hint="切换模型后，插件会在下次修正时创建新的后台 Agent。"
             error={catalogError}
-            value={model}
-            options={modelOptions}
-            disabled={
-              settings.status !== "ready" ||
-              !provider ||
-              providerModels.isFetching ||
-              settings.saving
-            }
-            onValueChange={(nextModel) => {
-              const definition = models.find(
-                (candidate) => candidate.id === nextModel,
-              );
-              void savePatch({
-                model: nextModel,
-                thinkingOptionId: definition?.defaultThinkingOptionId ?? "",
-              });
-            }}
-          />
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`模型: ${selectedModelLabel}`}
+              disabled={modelPickerDisabled}
+              onPress={() => setModelPickerOpen(true)}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                borderRadius: 8,
+                maxWidth: "100%",
+                opacity: modelPickerDisabled ? 0.5 : pressed ? 0.85 : 1,
+              })}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  flexShrink: 1,
+                  color: theme.colors.foreground,
+                  fontSize: 14,
+                }}
+              >
+                {selectedModelLabel}
+              </Text>
+              <Icon
+                name="ChevronDown"
+                size={16}
+                color={theme.colors.foregroundMuted}
+              />
+            </Pressable>
+          </SettingsRow>
           <SettingsSelect
             label="思考等级"
             hint={
@@ -335,6 +378,70 @@ export function AiCorrectionSettings({
           />
         </SettingsCard>
       </SettingsSection>
+
+      <Modal
+        title="选择模型"
+        open={modelPickerOpen}
+        onOpenChange={setModelPickerOpen}
+      >
+        <Modal.Content
+          scrollable={false}
+          contentContainerStyle={{ padding: 0, gap: 0 }}
+        >
+          <FlatList
+            style={{ flex: 1, minHeight: 0 }}
+            data={modelOptions}
+            keyExtractor={(item) => item.value || "__none__"}
+            renderItem={({ item }) => {
+              const selected = item.value === model;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                  accessibilityState={{ selected }}
+                  disabled={settings.saving}
+                  onPress={() => {
+                    setModelPickerOpen(false);
+                    selectModel(item.value);
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
+                    backgroundColor: pressed
+                      ? theme.colors.surface2
+                      : "transparent",
+                    opacity: settings.saving ? 0.5 : 1,
+                  })}
+                >
+                  {selected ? (
+                    <Icon
+                      name="Check"
+                      size={16}
+                      color={theme.colors.accent}
+                    />
+                  ) : (
+                    <View style={{ width: 16, height: 16 }} />
+                  )}
+                  <Text
+                    style={{
+                      flexShrink: 1,
+                      color: selected
+                        ? theme.colors.accent
+                        : theme.colors.foreground,
+                      fontSize: 15,
+                    }}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            }}
+          />
+        </Modal.Content>
+      </Modal>
     </View>
   );
 }
