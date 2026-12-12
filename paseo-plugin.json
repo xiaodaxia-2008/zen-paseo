@@ -1,9 +1,10 @@
 {
   "id": "zen-paseo",
   "name": "zen-paseo",
-  "description": "Makes file references with line numbers in chat messages directly clickable to open at the target line.",
+  "description": "Corrects agent chat input with a dedicated Paseo agent and opens file references at the target line.",
   "media": [],
   "requirements": {
-    "paseo": ">=0.20.2"
+    "paseo": ">=0.20.2",
+    "app": ">0.19.2"
   }
 }

@@ -2,7 +2,7 @@
   "name": "zen-paseo",
   "private": true,
   "version": "0.1.0",
-  "description": "Paseo plugin that makes file references with line numbers in chat messages directly clickable.",
+  "description": "Paseo plugin for AI-assisted composer correction and clickable file references with line numbers.",
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",

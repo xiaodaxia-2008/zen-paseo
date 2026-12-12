@@ -1,12 +1,13 @@
-# Chat File Line Opener
+# zen-paseo
 
-This plugin makes file references that include line numbers in Paseo chat messages directly clickable, opening the target file in Paseo's built-in file viewer at the specified line or line range.
+This plugin adds AI-assisted input correction and makes file references with line numbers in chat messages directly clickable.
 
 ## How it works
 
-1. A client timeline transformer inspects assistant messages for file references with line numbers, including Markdown links (`[file](path#L10-L20)`), `file://` URLs, inline code spans (`` `src/app.ts:42` ``), and plain-text references (`src/app.ts:42:5`).
-2. When references with line numbers are found, a compact row of clickable file chips appears below the message.
-3. Selecting any chip opens `paseo/file` in the workspace layout with `path`, `lineStart`, and optional `lineEnd`.
+1. Choose a dedicated correction agent in the plugin settings.
+2. Use the sparkle button in an agent chat composer, or its configurable keyboard shortcut, to correct the current input without sending it to the active chat agent.
+3. The plugin asks the selected agent for a validated correction and replaces the composer only if the user has not edited it while waiting.
+4. A client timeline transformer also detects file references with line numbers and adds clickable file chips below assistant messages.
 
 ## Supported platforms and versions
 
@@ -15,5 +16,7 @@ This plugin makes file references that include line numbers in Paseo chat messag
 
 ## Capabilities and limits
 
-- Runs only on the client and reads no external network services or credentials.
+- AI correction sends the current composer text to the selected Paseo agent and records the request in that agent's conversation history.
+- The correction agent must be idle. The plugin does not interrupt running work or approve permission requests.
+- Correction results are validated before they can replace the composer, and concurrent user edits are never overwritten.
 - Fenced code blocks and HTTP/HTTPS URLs are ignored to avoid false positives.
