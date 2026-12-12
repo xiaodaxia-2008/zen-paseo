@@ -1,6 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import {
   AiCorrectionAction,
+  AiCorrectionPill,
   correctComposer,
 } from "./client/ai-correction-action";
 import { AiCorrectionSettings } from "./client/ai-correction-settings";
@@ -38,6 +39,11 @@ export default function contribute(client: PluginClientContext) {
   const removeCorrectionComposerItem = client.addComposerItem({
     id: "ai-correct",
     Component: AiCorrectionAction,
+  });
+  const removeCorrectionPill = client.addComposerPillItem({
+    id: "ai-correct-mobile",
+    title: "AI 修正",
+    Component: AiCorrectionPill,
   });
   const removeCorrectionSettings = client.addSettingsScreen({
     id: "ai-correction",
@@ -84,6 +90,7 @@ export default function contribute(client: PluginClientContext) {
     removeRenderer();
     removeTransformer();
     removeCorrectionSettings();
+    removeCorrectionPill();
     removeCorrectionComposerItem();
     removeCorrectionCommand();
     removeCorrectionKeybinding();

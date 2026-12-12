@@ -1,9 +1,11 @@
 import {
   type PluginComposer,
+  type PluginComposerPillItemProps,
   useComposer,
+  useComposers,
   useRpc,
 } from "@getpaseo/plugin/client";
-import { Action } from "@getpaseo/plugin/client/ui";
+import { Action, ComposerPill } from "@getpaseo/plugin/client/ui";
 import { useRef } from "react";
 import { aiCorrectionRpc } from "../shared/ai-correction";
 
@@ -54,6 +56,32 @@ export function AiCorrectionAction() {
       title="AI 修正"
       icon="Sparkles"
       disabled={!composer.prompt.trim()}
+      onPress={() =>
+        correctComposer(() => composerRef.current, (text) => correctText({ text }))
+      }
+    />
+  );
+}
+
+export function AiCorrectionPill({
+  agentId,
+  layout,
+}: PluginComposerPillItemProps) {
+  const [composer] = useComposers({ agentId });
+  const composerRef = useRef(composer);
+  composerRef.current = composer;
+  const correctText = useRpc(aiCorrectionRpc);
+
+  if (!layout.compact) {
+    return null;
+  }
+
+  return (
+    <ComposerPill
+      label="AI 修正"
+      title="使用 AI 修正输入内容"
+      icon="Sparkles"
+      disabled={!composer?.prompt.trim()}
       onPress={() =>
         correctComposer(() => composerRef.current, (text) => correctText({ text }))
       }
