@@ -17,6 +17,28 @@ export function formatAiCorrectionModelLabel(
   return provider ? `${provider} · ${modelLabel}` : modelLabel;
 }
 
+/**
+ * Work out which provider a model belongs to for display.
+ *
+ * Some Paseo providers (OpenCode above all) aggregate several sub-providers:
+ * every model carries the same Paseo `provider` value while its ID is
+ * `<sub-provider>/<model>`, e.g. `opencode-go/...`, `ooioo/...`. Prefer that
+ * ID prefix unless it merely repeats the Paseo provider, in which case use
+ * the provider's display label.
+ */
+export function aiCorrectionModelProviderLabel(
+  modelId: string,
+  candidateProvider: string,
+  providerLabelById: ReadonlyMap<string, string>,
+): string {
+  const slash = modelId.indexOf("/");
+  if (slash > 0 && slash < modelId.length - 1) {
+    const prefix = modelId.slice(0, slash);
+    if (prefix !== candidateProvider) return prefix;
+  }
+  return providerLabelById.get(candidateProvider) ?? candidateProvider;
+}
+
 export const aiCorrectionSettings = defineSettings({
   id: "ai-correction",
   scope: "host",

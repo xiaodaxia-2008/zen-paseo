@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import {
+  aiCorrectionModelProviderLabel,
   aiCorrectionSettings,
   DEFAULT_AI_CORRECTION_SYSTEM_PROMPT,
   formatAiCorrectionModelLabel,
@@ -86,7 +87,11 @@ export function AiCorrectionSettings({
     ...models.map((candidate) => ({
       value: candidate.id,
       label: formatAiCorrectionModelLabel(
-        providerLabelById.get(candidate.provider) ?? candidate.provider,
+        aiCorrectionModelProviderLabel(
+          candidate.id,
+          candidate.provider,
+          providerLabelById,
+        ),
         candidate.label,
       ),
     })),
@@ -94,7 +99,7 @@ export function AiCorrectionSettings({
   if (model && !modelOptions.some((option) => option.value === model)) {
     const unavailableLabel = provider
       ? formatAiCorrectionModelLabel(
-          providerLabelById.get(provider) ?? provider,
+          aiCorrectionModelProviderLabel(model, provider, providerLabelById),
           model,
         )
       : model;
