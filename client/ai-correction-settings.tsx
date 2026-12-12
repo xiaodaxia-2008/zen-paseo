@@ -331,7 +331,7 @@ export function AiCorrectionSettings({
 
   async function savePatch(
     patch: Partial<{
-      backend: "agent" | "direct";
+      backend: "agent" | "direct" | "annotate";
       apiBaseUrl: string;
       apiKey: string;
       apiModel: string;
@@ -369,17 +369,18 @@ export function AiCorrectionSettings({
     <View style={{ gap: layout.compact ? 16 : 20 }}>
       <SettingsSection
         title="AI 修正模型"
-        info="插件按此配置自动创建隐藏的后台 Agent，并在达到复用上限后自动轮换。"
+        info="三种调用方式：Paseo 智能体、直连模型 API，或只加语音转写注释的极简模式。"
       >
         <SettingsCard>
           <SettingsSelect
             label="调用方式"
-            hint="直连模式由插件服务端直接调用模型接口，不启动智能体，响应更快；需要填写接口地址、密钥和模型。"
+            hint="直连模式由插件服务端直接调用模型接口，不启动智能体，响应更快；极简模式不调用模型，只在输入前加语音转写说明。"
             error={settingsError}
             value={backend}
             options={[
               { value: "agent", label: "Paseo 智能体" },
               { value: "direct", label: "直连模型 API" },
+              { value: "annotate", label: "极简模式（仅加注释）" },
             ]}
             disabled={settings.status !== "ready" || settings.saving}
             onValueChange={(nextBackend) => {
@@ -480,6 +481,15 @@ export function AiCorrectionSettings({
                 }}
               />
             </>
+          ) : backend === "annotate" ? (
+            <SettingsRow
+              label="极简模式"
+              hint="点击 AI 修正后不调用任何模型，只在输入开头添加语音转写说明；接收的 Agent 会自行结合上下文修正理解后回答。无 token 消耗，也不记录历史。"
+            >
+              <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>
+                只加注释
+              </Text>
+            </SettingsRow>
           ) : (
             <>
           <SettingsSelect

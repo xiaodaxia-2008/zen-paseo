@@ -145,6 +145,18 @@ export const CORRECTION_USER_PROMPT_TEMPLATE = [
  * Fill the user-prompt template. Substitution is single-pass, so placeholder
  * lookalikes inside the values themselves are never re-expanded.
  */
+/** Minimal-mode note telling the receiving agent this is ASR output. */
+export const SPEECH_TRANSCRIPT_ANNOTATION =
+  "【语音转写说明：以下文本来自语音识别转写，可能存在错别字、同音字、漏字及标点断句错误，请结合上下文自行修正理解后回答，不要把转写中的错误当作精确输入。】";
+
+/** Prefix speech-recognition text with the note above (idempotent). */
+export function annotateSpeechText(text: string): string {
+  if (text.trimStart().startsWith(SPEECH_TRANSCRIPT_ANNOTATION)) {
+    return text;
+  }
+  return `${SPEECH_TRANSCRIPT_ANNOTATION}\n${text}`;
+}
+
 export function buildCorrectionPrompt(
   text: string,
   hotwords: readonly string[] = [],

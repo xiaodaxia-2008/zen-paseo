@@ -19,6 +19,7 @@ import {
   type DirectModelInfo,
   type directModelsRpc,
   type TokenUsage,
+  annotateSpeechText,
   applyHotwords,
   buildCorrectionPrompt,
   buildHotwordSummaryPrompt,
@@ -700,6 +701,9 @@ export async function correctInput(
   }
 
   const values = currentSettings.values;
+  if (values.backend === "annotate") {
+    return { text: annotateSpeechText(text) };
+  }
   const hotwords = (await readHistoryDoc()).hotwords;
   // With a {{hotwords}} placeholder the list rides in the system prompt;
   // without one it is appended to the user prompt instead (no duplication).

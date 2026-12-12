@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  annotateSpeechText,
   applyHotwords,
   buildCorrectionPrompt,
   buildHotwordSummaryPrompt,
@@ -52,6 +53,20 @@ describe("buildCorrectionPrompt", () => {
     const prompt = buildCorrectionPrompt("{{hotwords}} 的问题", ["Paseo"]);
     assert.ok(prompt.includes("<input>\n{{hotwords}} 的问题\n</input>"));
     assert.match(prompt, /<hotwords>\nPaseo\n<\/hotwords>/);
+  });
+});
+
+describe("annotateSpeechText", () => {
+  it("prefixes the text with the speech-recognition note", () => {
+    const annotated = annotateSpeechText("我去公园散步");
+    assert.match(annotated, /^【语音转写说明：/);
+    assert.ok(annotated.endsWith("我去公园散步"));
+    assert.match(annotated, /自行修正理解后回答/);
+  });
+
+  it("is idempotent", () => {
+    const once = annotateSpeechText("我去公园散步");
+    assert.equal(annotateSpeechText(once), once);
   });
 });
 

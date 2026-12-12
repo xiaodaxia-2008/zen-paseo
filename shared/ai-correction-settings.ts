@@ -122,7 +122,7 @@ export const aiCorrectionSettings = defineSettings({
   scope: "host",
   version: 6,
   schema: z.object({
-    backend: z.enum(["agent", "direct"]).default("agent"),
+    backend: z.enum(["agent", "direct", "annotate"]).default("agent"),
     apiBaseUrl: z.string().default(""),
     apiKey: z.string().default(""),
     apiModel: z.string().default(""),
