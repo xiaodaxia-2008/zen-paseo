@@ -1,13 +1,20 @@
 import {
   type PluginComposer,
+  type PluginComposerItemProps,
   type PluginComposerPillItemProps,
   useComposer,
   useComposers,
   useRpc,
   useSettings,
 } from "@getpaseo/plugin/client";
-import { Action, ComposerPill, Select } from "@getpaseo/plugin/client/ui";
+import {
+  Action,
+  ComposerPill,
+  Icon,
+  Modal,
+} from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { aiCorrectionRpc } from "../shared/ai-correction";
 import {
   aiCorrectionQuickModeSettings,
@@ -70,6 +77,20 @@ function useQuickCorrectionMode(): {
   return { mode, setMode };
 }
 
+/**
+ * Prefer the first candidate that actually holds text. The overflow-sheet
+ * copy of a composer item can resolve to a composer snapshot whose prompt
+ * is empty even though the visible composer has text.
+ */
+function pickComposerWithPrompt(
+  ...candidates: (PluginComposer | undefined)[]
+): PluginComposer | undefined {
+  return (
+    candidates.find((composer) => composer?.prompt.trim()) ??
+    candidates.find(Boolean)
+  );
+}
+
 export async function correctComposer(
   resolveComposer: ComposerResolver,
   correctText: CorrectText,
@@ -102,6 +123,10 @@ export async function correctComposer(
 export function AiCorrectionAction() {
   const composer = useComposer();
   const composerRef = useRef(composer);
+  composerRef.current = composer;
+  const [focusedComposer] = useComposers({ focused: true });
+  const focusedRef = useRef(focusedComposer);
+  focusedRef.current = focusedComposer;
   const correctText = useRpc(aiCorrectionRpc);
   const { mode } = useQuickCorrectionMode();
 
@@ -109,29 +134,104 @@ export function AiCorrectionAction() {
     <Action
       title="AI 修正"
       icon="Sparkles"
-      disabled={!composer.prompt.trim()}
+      disabled={!composer.prompt.trim() && !focusedComposer?.prompt.trim()}
       onPress={() =>
-        correctComposer(() => composerRef.current, (text) =>
-          correctText({ text, mode }),
+        correctComposer(
+          () =>
+            pickComposerWithPrompt(composerRef.current, focusedRef.current),
+          (text) => correctText({ text, mode }),
         )
       }
     />
   );
 }
 
-export function AiCorrectionModeSelect() {
+export function AiCorrectionModeSelect({ theme }: PluginComposerItemProps) {
   const { mode, setMode } = useQuickCorrectionMode();
+  const [open, setOpen] = useState(false);
 
   return (
-    <Select
-      title="AI 修正模式"
-      icon="Zap"
-      value={mode}
-      options={MODE_OPTIONS}
-      onValueChange={async ({ value }) => {
-        await setMode(value);
-      }}
-    />
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="AI 修正模式"
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => ({
+          width: 36,
+          height: 36,
+          alignItems: "center",
+          justifyContent: "center",
+          borderRadius: 8,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <Icon name="Zap" size={18} color={theme.colors.foregroundMuted} />
+      </Pressable>
+      <Modal title="AI 修正模式" open={open} onOpenChange={setOpen}>
+        <Modal.Content
+          scrollable={false}
+          contentContainerStyle={{ padding: 0, gap: 0 }}
+        >
+          <View>
+            {MODE_OPTIONS.map((option) => {
+              const selected = option.value === mode;
+              return (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="button"
+                  accessibilityLabel={option.label}
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    setOpen(false);
+                    void setMode(option.value);
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
+                    backgroundColor: pressed
+                      ? theme.colors.surface2
+                      : "transparent",
+                  })}
+                >
+                  {selected ? (
+                    <Icon
+                      name="Check"
+                      size={16}
+                      color={theme.colors.accent}
+                    />
+                  ) : (
+                    <View style={{ width: 16, height: 16 }} />
+                  )}
+                  <View style={{ flexShrink: 1, gap: 2 }}>
+                    <Text
+                      style={{
+                        color: selected
+                          ? theme.colors.accent
+                          : theme.colors.foreground,
+                        fontSize: 15,
+                      }}
+                    >
+                      {option.label}
+                    </Text>
+                    <Text
+                      style={{
+                        color: theme.colors.foregroundMuted,
+                        fontSize: 12,
+                      }}
+                    >
+                      {option.description}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Modal.Content>
+      </Modal>
+    </>
   );
 }
 
@@ -142,6 +242,9 @@ export function AiCorrectionPill({
   const [composer] = useComposers({ agentId });
   const composerRef = useRef(composer);
   composerRef.current = composer;
+  const [focusedComposer] = useComposers({ focused: true });
+  const focusedRef = useRef(focusedComposer);
+  focusedRef.current = focusedComposer;
   const correctText = useRpc(aiCorrectionRpc);
   const { mode } = useQuickCorrectionMode();
 
@@ -154,10 +257,12 @@ export function AiCorrectionPill({
       label="AI 修正"
       title="使用 AI 修正输入内容"
       icon="Sparkles"
-      disabled={!composer?.prompt.trim()}
+      disabled={!composer?.prompt.trim() && !focusedComposer?.prompt.trim()}
       onPress={() =>
-        correctComposer(() => composerRef.current, (text) =>
-          correctText({ text, mode }),
+        correctComposer(
+          () =>
+            pickComposerWithPrompt(composerRef.current, focusedRef.current),
+          (text) => correctText({ text, mode }),
         )
       }
     />
