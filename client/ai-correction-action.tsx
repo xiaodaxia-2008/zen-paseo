@@ -229,15 +229,42 @@ function AiCorrectionModePopover({
 /** Pill above the composer (all layouts) showing the current mode. */
 export function AiCorrectionModePill({
   openPopover,
+  theme,
 }: PluginComposerPillItemProps) {
   const { mode } = useQuickCorrectionMode();
 
+  // Mirrors the host pill (icon, label, trailing chevron) because
+  // ComposerPill exposes no trailing slot and a text chevron sits off-center.
   return (
-    <ComposerPill
-      label={`${MODE_SHORT_LABELS[mode]} ⌃`}
-      title="AI 修正模式（点击切换）"
-      icon="Zap"
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`AI 修正模式：${MODE_SHORT_LABELS[mode]}`}
       onPress={() => openPopover(AiCorrectionModePopover)}
-    />
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        minHeight: 32,
+        paddingHorizontal: 12,
+        paddingVertical: 4,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        backgroundColor: pressed
+          ? theme.colors.surface2
+          : theme.colors.surface1,
+      })}
+    >
+      <Icon name="Zap" size={16} color={theme.colors.foregroundMuted} />
+      <Text
+        style={{
+          color: theme.colors.foregroundMuted,
+          fontSize: 13,
+        }}
+      >
+        {MODE_SHORT_LABELS[mode]}
+      </Text>
+      <Icon name="ChevronUp" size={14} color={theme.colors.foregroundMuted} />
+    </Pressable>
   );
 }
