@@ -1,13 +1,15 @@
 import {
   type PluginComposer,
   type PluginComposerPillItemProps,
+  type PluginComposerPillPopoverProps,
   useComposer,
   useComposers,
   useRpc,
   useSettings,
 } from "@getpaseo/plugin/client";
-import { Action, ComposerPill, Select } from "@getpaseo/plugin/client/ui";
+import { Action, ComposerPill, Icon, Select } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { aiCorrectionRpc } from "../shared/ai-correction";
 import {
   aiCorrectionQuickModeSettings,
@@ -177,6 +179,86 @@ export function AiCorrectionPill({
           (text) => correctText({ text, mode }),
         )
       }
+    />
+  );
+}
+
+const MODE_SHORT_LABELS: Record<QuickCorrectionMode, string> = {
+  direct: "直连",
+  annotate: "极速",
+  agent: "智能体",
+};
+
+function AiCorrectionModePopover({
+  theme,
+  close,
+}: PluginComposerPillPopoverProps) {
+  const { mode, setMode } = useQuickCorrectionMode();
+
+  return (
+    <View style={{ paddingVertical: 6 }}>
+      {MODE_OPTIONS.map((option) => {
+        const selected = option.value === mode;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityLabel={option.description}
+            accessibilityState={{ selected }}
+            onPress={() => {
+              close();
+              void setMode(option.value);
+            }}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              paddingHorizontal: 16,
+              paddingVertical: 12,
+              backgroundColor: pressed
+                ? theme.colors.surface2
+                : "transparent",
+            })}
+          >
+            {selected ? (
+              <Icon name="Check" size={16} color={theme.colors.accent} />
+            ) : (
+              <View style={{ width: 16, height: 16 }} />
+            )}
+            <Text
+              style={{
+                color: selected
+                  ? theme.colors.accent
+                  : theme.colors.foreground,
+                fontSize: 15,
+              }}
+            >
+              {option.description}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Compact-layout pill that shows the current mode and switches it in place. */
+export function AiCorrectionModePill({
+  layout,
+  openPopover,
+}: PluginComposerPillItemProps) {
+  const { mode } = useQuickCorrectionMode();
+
+  if (!layout.compact) {
+    return null;
+  }
+
+  return (
+    <ComposerPill
+      label={MODE_SHORT_LABELS[mode]}
+      title="AI 修正模式"
+      icon="Zap"
+      onPress={() => openPopover(AiCorrectionModePopover)}
     />
   );
 }
