@@ -4,13 +4,71 @@ import {
   useComposer,
   useComposers,
   useRpc,
+  useSettings,
 } from "@getpaseo/plugin/client";
-import { Action, ComposerPill } from "@getpaseo/plugin/client/ui";
-import { useRef } from "react";
+import { Action, ComposerPill, Select } from "@getpaseo/plugin/client/ui";
+import { useRef, useState } from "react";
 import { aiCorrectionRpc } from "../shared/ai-correction";
+import {
+  aiCorrectionQuickModeSettings,
+  aiCorrectionSettings,
+} from "../shared/ai-correction-settings";
 
 export type ComposerResolver = () => PluginComposer | undefined;
 export type CorrectText = (text: string) => Promise<{ text: string }>;
+
+export type QuickCorrectionMode = "agent" | "direct" | "annotate";
+
+const MODE_OPTIONS: {
+  value: QuickCorrectionMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "direct",
+    label: "直连修正",
+    description: "调用直连 API 模型修正",
+  },
+  {
+    value: "annotate",
+    label: "极速模式",
+    description: "只在文本前面加语音转写说明，不调用模型",
+  },
+  {
+    value: "agent",
+    label: "智能体修正",
+    description: "用 Paseo 智能体修正",
+  },
+];
+
+/**
+ * The mode the composer button runs by default on this device: the quick
+ * selector's saved choice, falling back to the Host backend setting.
+ */
+function useQuickCorrectionMode(): {
+  mode: QuickCorrectionMode;
+  setMode(mode: QuickCorrectionMode): Promise<void>;
+} {
+  const quick = useSettings(aiCorrectionQuickModeSettings);
+  const host = useSettings(aiCorrectionSettings);
+  const [localMode, setLocalMode] = useState<QuickCorrectionMode | null>(null);
+  const mode: QuickCorrectionMode =
+    localMode ??
+    (quick.status === "ready"
+      ? quick.values.mode
+      : host.status === "ready"
+        ? host.values.backend
+        : "agent");
+
+  async function setMode(nextMode: QuickCorrectionMode): Promise<void> {
+    setLocalMode(nextMode);
+    if (quick.status === "ready") {
+      await quick.save({ mode: nextMode }, quick.revision);
+    }
+  }
+
+  return { mode, setMode };
+}
 
 export async function correctComposer(
   resolveComposer: ComposerResolver,
@@ -44,8 +102,8 @@ export async function correctComposer(
 export function AiCorrectionAction() {
   const composer = useComposer();
   const composerRef = useRef(composer);
-  composerRef.current = composer;
   const correctText = useRpc(aiCorrectionRpc);
+  const { mode } = useQuickCorrectionMode();
 
   return (
     <Action
@@ -53,8 +111,26 @@ export function AiCorrectionAction() {
       icon="Sparkles"
       disabled={!composer.prompt.trim()}
       onPress={() =>
-        correctComposer(() => composerRef.current, (text) => correctText({ text }))
+        correctComposer(() => composerRef.current, (text) =>
+          correctText({ text, mode }),
+        )
       }
+    />
+  );
+}
+
+export function AiCorrectionModeSelect() {
+  const { mode, setMode } = useQuickCorrectionMode();
+
+  return (
+    <Select
+      title="AI 修正模式"
+      icon="Zap"
+      value={mode}
+      options={MODE_OPTIONS}
+      onValueChange={async ({ value }) => {
+        await setMode(value);
+      }}
     />
   );
 }
@@ -67,6 +143,7 @@ export function AiCorrectionPill({
   const composerRef = useRef(composer);
   composerRef.current = composer;
   const correctText = useRpc(aiCorrectionRpc);
+  const { mode } = useQuickCorrectionMode();
 
   if (!layout.compact) {
     return null;
@@ -79,7 +156,9 @@ export function AiCorrectionPill({
       icon="Sparkles"
       disabled={!composer?.prompt.trim()}
       onPress={() =>
-        correctComposer(() => composerRef.current, (text) => correctText({ text }))
+        correctComposer(() => composerRef.current, (text) =>
+          correctText({ text, mode }),
+        )
       }
     />
   );

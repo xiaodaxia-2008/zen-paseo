@@ -691,7 +691,7 @@ export async function fetchDirectModels({
 }
 
 export async function correctInput(
-  { text }: RpcInput<typeof aiCorrectionRpc>,
+  { text, mode }: RpcInput<typeof aiCorrectionRpc>,
   paseo: PaseoApi,
   settings: PluginSettings<typeof aiCorrectionSettings.schema>,
 ): Promise<{ text: string }> {
@@ -701,7 +701,8 @@ export async function correctInput(
   }
 
   const values = currentSettings.values;
-  if (values.backend === "annotate") {
+  const backend = mode ?? values.backend;
+  if (backend === "annotate") {
     return { text: annotateSpeechText(text) };
   }
   const hotwords = (await readHistoryDoc()).hotwords;
@@ -709,7 +710,7 @@ export async function correctInput(
   // without one it is appended to the user prompt instead (no duplication).
   const systemUsesHotwords = hasHotwordsPlaceholder(values.systemPrompt);
   const promptHotwords = systemUsesHotwords ? [] : hotwords;
-  if (values.backend === "direct") {
+  if (backend === "direct") {
     const corrected = await correctViaDirectApi(
       values,
       text,

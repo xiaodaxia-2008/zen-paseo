@@ -7,6 +7,8 @@ export const aiCorrectionRpc = defineRpc({
   name: "ai-correction.correct",
   input: z.object({
     text: z.string().min(1).max(MAX_INPUT_LENGTH),
+    /** Per-call override from the composer mode selector; omitted = Host setting. */
+    mode: z.enum(["agent", "direct", "annotate"]).optional(),
   }),
   output: z.object({
     text: z.string().min(1).max(MAX_INPUT_LENGTH),

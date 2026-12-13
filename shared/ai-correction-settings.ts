@@ -117,6 +117,19 @@ export const aiCorrectionHistorySettings = defineSettings({
   }),
 });
 
+/**
+ * Which mode the composer button runs by default on this device. Set from
+ * the composer's mode selector; falls back to the Host backend setting.
+ */
+export const aiCorrectionQuickModeSettings = defineSettings({
+  id: "ai-correction-quick-mode",
+  scope: "device",
+  version: 1,
+  schema: z.object({
+    mode: z.enum(["agent", "direct", "annotate"]).default("agent"),
+  }),
+});
+
 export const aiCorrectionSettings = defineSettings({
   id: "ai-correction",
   scope: "host",
