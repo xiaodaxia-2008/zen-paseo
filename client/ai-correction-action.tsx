@@ -242,16 +242,11 @@ function AiCorrectionModePopover({
   );
 }
 
-/** Compact-layout pill that shows the current mode and switches it in place. */
+/** Pill above the composer (all layouts) showing the current mode. */
 export function AiCorrectionModePill({
-  layout,
   openPopover,
 }: PluginComposerPillItemProps) {
   const { mode } = useQuickCorrectionMode();
-
-  if (!layout.compact) {
-    return null;
-  }
 
   return (
     <ComposerPill
