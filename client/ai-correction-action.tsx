@@ -35,22 +35,6 @@ const MODE_OPTIONS: {
   { value: "agent", label: "", description: "智能体修正" },
 ];
 
-/** Pill glyph: a spark plus an up arrow hinting that it expands. */
-function ModePillIcon({ size = 16, color }: { size?: number; color?: string }) {
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 1,
-      }}
-    >
-      <Icon name="Zap" size={size} color={color} />
-      <Icon name="ChevronUp" size={Math.max(12, size - 3)} color={color} />
-    </View>
-  );
-}
-
 /**
  * The mode the composer button runs by default on this device: the quick
  * selector's saved choice, falling back to the Host backend setting.
@@ -250,9 +234,9 @@ export function AiCorrectionModePill({
 
   return (
     <ComposerPill
-      label={MODE_SHORT_LABELS[mode]}
+      label={`${MODE_SHORT_LABELS[mode]} ⌃`}
       title="AI 修正模式（点击切换）"
-      icon={ModePillIcon}
+      icon="Zap"
       onPress={() => openPopover(AiCorrectionModePopover)}
     />
   );
