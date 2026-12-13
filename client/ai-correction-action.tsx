@@ -7,7 +7,7 @@ import {
   useRpc,
   useSettings,
 } from "@getpaseo/plugin/client";
-import { Action, ComposerPill, Icon, Select } from "@getpaseo/plugin/client/ui";
+import { Action, ComposerPill, Icon } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { aiCorrectionRpc } from "../shared/ai-correction";
@@ -34,6 +34,22 @@ const MODE_OPTIONS: {
   { value: "annotate", label: "", description: "极速模式" },
   { value: "agent", label: "", description: "智能体修正" },
 ];
+
+/** Pill glyph: a spark plus an up arrow hinting that it expands. */
+function ModePillIcon({ size = 16, color }: { size?: number; color?: string }) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 1,
+      }}
+    >
+      <Icon name="Zap" size={size} color={color} />
+      <Icon name="ChevronUp" size={Math.max(12, size - 3)} color={color} />
+    </View>
+  );
+}
 
 /**
  * The mode the composer button runs by default on this device: the quick
@@ -129,22 +145,6 @@ export function AiCorrectionAction() {
           (text) => correctText({ text, mode }),
         )
       }
-    />
-  );
-}
-
-export function AiCorrectionModeSelect() {
-  const { mode, setMode } = useQuickCorrectionMode();
-
-  return (
-    <Select
-      title="AI 修正模式"
-      icon="Zap"
-      value={mode}
-      options={MODE_OPTIONS}
-      onValueChange={async ({ value }) => {
-        await setMode(value);
-      }}
     />
   );
 }
@@ -251,8 +251,8 @@ export function AiCorrectionModePill({
   return (
     <ComposerPill
       label={MODE_SHORT_LABELS[mode]}
-      title="AI 修正模式"
-      icon="Zap"
+      title="AI 修正模式（点击切换）"
+      icon={ModePillIcon}
       onPress={() => openPopover(AiCorrectionModePopover)}
     />
   );
