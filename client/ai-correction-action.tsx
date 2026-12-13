@@ -7,12 +7,7 @@ import {
   useRpc,
   useSettings,
 } from "@getpaseo/plugin/client";
-import {
-  Action,
-  ComposerPill,
-  Icon,
-  Modal,
-} from "@getpaseo/plugin/client/ui";
+import { ComposerPill, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { aiCorrectionRpc } from "../shared/ai-correction";
@@ -120,7 +115,12 @@ export async function correctComposer(
   });
 }
 
-export function AiCorrectionAction() {
+/**
+ * One composite button: the sparkle side runs correction in the current
+ * default mode; the chevron side opens a small local menu above the button
+ * to change that default.
+ */
+export function AiCorrectionAction({ theme }: PluginComposerItemProps) {
   const composer = useComposer();
   const composerRef = useRef(composer);
   composerRef.current = composer;
@@ -128,110 +128,170 @@ export function AiCorrectionAction() {
   const focusedRef = useRef(focusedComposer);
   focusedRef.current = focusedComposer;
   const correctText = useRpc(aiCorrectionRpc);
-  const { mode } = useQuickCorrectionMode();
-
-  return (
-    <Action
-      title="AI 修正"
-      icon="Sparkles"
-      disabled={!composer.prompt.trim() && !focusedComposer?.prompt.trim()}
-      onPress={() =>
-        correctComposer(
-          () =>
-            pickComposerWithPrompt(composerRef.current, focusedRef.current),
-          (text) => correctText({ text, mode }),
-        )
-      }
-    />
-  );
-}
-
-export function AiCorrectionModeSelect({ theme }: PluginComposerItemProps) {
+  const toast = useToast();
   const { mode, setMode } = useQuickCorrectionMode();
-  const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const hasText = Boolean(
+    composer.prompt.trim() || focusedComposer?.prompt.trim(),
+  );
+
+  async function runCorrection(): Promise<void> {
+    if (busy) return;
+    setMenuOpen(false);
+    setBusy(true);
+    try {
+      await correctComposer(
+        () =>
+          pickComposerWithPrompt(composerRef.current, focusedRef.current),
+        (text) => correctText({ text, mode }),
+      );
+    } catch (error) {
+      toast.show(error instanceof Error ? error.message : String(error), {
+        variant: "error",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="AI 修正模式"
-        onPress={() => setOpen(true)}
-        style={({ pressed }) => ({
-          width: 36,
-          height: 36,
-          alignItems: "center",
-          justifyContent: "center",
-          borderRadius: 8,
-          opacity: pressed ? 0.7 : 1,
-        })}
-      >
-        <Icon name="Zap" size={18} color={theme.colors.foregroundMuted} />
-      </Pressable>
-      <Modal title="AI 修正模式" open={open} onOpenChange={setOpen}>
-        <Modal.Content
-          scrollable={false}
-          contentContainerStyle={{ padding: 0, gap: 0 }}
+    <View style={{ position: "relative" }}>
+      {menuOpen ? (
+        <View
+          style={{
+            position: "absolute",
+            bottom: 44,
+            right: 0,
+            minWidth: 200,
+            zIndex: 100,
+            elevation: 8,
+            backgroundColor: theme.colors.surface1,
+            borderColor: theme.colors.border,
+            borderWidth: 1,
+            borderRadius: 12,
+            paddingVertical: 6,
+            shadowColor: theme.colors.foreground,
+            shadowOpacity: 0.18,
+            shadowRadius: 12,
+            shadowOffset: { width: 0, height: 4 },
+          }}
         >
-          <View>
-            {MODE_OPTIONS.map((option) => {
-              const selected = option.value === mode;
-              return (
-                <Pressable
-                  key={option.value}
-                  accessibilityRole="button"
-                  accessibilityLabel={option.label}
-                  accessibilityState={{ selected }}
-                  onPress={() => {
-                    setOpen(false);
-                    void setMode(option.value);
-                  }}
-                  style={({ pressed }) => ({
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                    paddingHorizontal: 16,
-                    paddingVertical: 12,
-                    backgroundColor: pressed
-                      ? theme.colors.surface2
-                      : "transparent",
-                  })}
-                >
-                  {selected ? (
-                    <Icon
-                      name="Check"
-                      size={16}
-                      color={theme.colors.accent}
-                    />
-                  ) : (
-                    <View style={{ width: 16, height: 16 }} />
-                  )}
-                  <View style={{ flexShrink: 1, gap: 2 }}>
-                    <Text
-                      style={{
-                        color: selected
-                          ? theme.colors.accent
-                          : theme.colors.foreground,
-                        fontSize: 15,
-                      }}
-                    >
-                      {option.label}
-                    </Text>
-                    <Text
-                      style={{
-                        color: theme.colors.foregroundMuted,
-                        fontSize: 12,
-                      }}
-                    >
-                      {option.description}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        </Modal.Content>
-      </Modal>
-    </>
+          {MODE_OPTIONS.map((option) => {
+            const selected = option.value === mode;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityLabel={option.label}
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  setMenuOpen(false);
+                  void setMode(option.value);
+                }}
+                style={({ pressed }) => ({
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  backgroundColor: pressed
+                    ? theme.colors.surface2
+                    : "transparent",
+                })}
+              >
+                {selected ? (
+                  <Icon name="Check" size={16} color={theme.colors.accent} />
+                ) : (
+                  <View style={{ width: 16, height: 16 }} />
+                )}
+                <View style={{ flexShrink: 1, gap: 2 }}>
+                  <Text
+                    style={{
+                      color: selected
+                        ? theme.colors.accent
+                        : theme.colors.foreground,
+                      fontSize: 14,
+                    }}
+                  >
+                    {option.label}
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.colors.foregroundMuted,
+                      fontSize: 12,
+                    }}
+                  >
+                    {option.description}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          height: 36,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          overflow: "hidden",
+          opacity: busy ? 0.6 : 1,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="AI 修正"
+          disabled={!hasText || busy}
+          onPress={() => void runCorrection()}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            height: 36,
+            paddingHorizontal: 10,
+            backgroundColor: pressed
+              ? theme.colors.surface2
+              : "transparent",
+            opacity: !hasText ? 0.45 : 1,
+          })}
+        >
+          <Icon name="Sparkles" size={17} color={theme.colors.foregroundMuted} />
+        </Pressable>
+        <View
+          style={{
+            width: 1,
+            height: 18,
+            backgroundColor: theme.colors.border,
+          }}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="AI 修正模式"
+          disabled={busy}
+          onPress={() => setMenuOpen((open) => !open)}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            height: 36,
+            paddingHorizontal: 7,
+            backgroundColor: pressed
+              ? theme.colors.surface2
+              : "transparent",
+          })}
+        >
+          <Icon
+            name="ChevronDown"
+            size={14}
+            color={theme.colors.foregroundMuted}
+          />
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
