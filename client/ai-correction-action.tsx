@@ -7,7 +7,7 @@ import {
   useRpc,
   useSettings,
 } from "@getpaseo/plugin/client";
-import { Action, ComposerPill, Icon } from "@getpaseo/plugin/client/ui";
+import { Action, ComposerPill, Icon, Select } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { aiCorrectionRpc } from "../shared/ai-correction";
@@ -35,6 +35,21 @@ const MODE_OPTIONS: {
   { value: "agent", label: "", description: "智能体修正" },
 ];
 
+/** Composer-toolbar wording: the trigger shows the selected mode by name. */
+const MODE_SELECT_OPTIONS: {
+  value: QuickCorrectionMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "direct",
+    label: "直连修正",
+    description: "插件服务端直接调用模型接口",
+  },
+  { value: "annotate", label: "极速模式", description: "不调用模型，只加语音转写注释" },
+  { value: "agent", label: "智能体修正", description: "由 Paseo 后台智能体修正" },
+];
+
 /**
  * The mode the composer button runs by default on this device: the quick
  * selector's saved choice, falling back to the Host backend setting.
@@ -52,7 +67,7 @@ function useQuickCorrectionMode(): {
       ? quick.values.mode
       : host.status === "ready"
         ? host.values.backend
-        : "agent");
+        : "direct");
 
   async function setMode(nextMode: QuickCorrectionMode): Promise<void> {
     setLocalMode(nextMode);
@@ -223,6 +238,34 @@ function AiCorrectionModePopover({
         );
       })}
     </View>
+  );
+}
+
+/**
+ * Mode selector for composers Paseo shows before an agent exists — the
+ * new-agent draft and the New workspace screen. Those composers mount no
+ * composer-pill row, so `AiCorrectionModePill` has nowhere to appear there and
+ * this toolbar control stands in. It hides itself once the agent runs, where
+ * the pill takes over.
+ */
+export function AiCorrectionModeItem() {
+  const composer = useComposer();
+  const { mode, setMode } = useQuickCorrectionMode();
+
+  if (composer.context === "agent") {
+    return null;
+  }
+
+  return (
+    <Select
+      title="AI 修正模式"
+      icon="Zap"
+      value={mode}
+      options={MODE_SELECT_OPTIONS}
+      onValueChange={({ value }) => {
+        void setMode(value);
+      }}
+    />
   );
 }
 

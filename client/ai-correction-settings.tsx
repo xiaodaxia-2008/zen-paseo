@@ -208,7 +208,7 @@ export function AiCorrectionSettings({
     setSystemPromptDraft(savedSystemPrompt);
   }, [savedSystemPrompt]);
 
-  const backend = settings.status === "ready" ? settings.values.backend : "agent";
+  const backend = settings.status === "ready" ? settings.values.backend : "direct";
   const savedApiBaseUrl =
     settings.status === "ready" ? settings.values.apiBaseUrl : "";
   const savedApiKey = settings.status === "ready" ? settings.values.apiKey : "";
@@ -369,7 +369,7 @@ export function AiCorrectionSettings({
     <View style={{ gap: layout.compact ? 16 : 20 }}>
       <SettingsSection
         title="AI 修正模型"
-        info="三种调用方式：Paseo 智能体、直连模型 API，或只加语音转写注释的极简模式。"
+        info="三种调用方式：直连模型 API（默认）、Paseo 智能体，或只加语音转写注释的极简模式。"
       >
         <SettingsCard>
           <SettingsSelect
@@ -378,9 +378,9 @@ export function AiCorrectionSettings({
             error={settingsError}
             value={backend}
             options={[
-              { value: "agent", label: "Paseo 智能体" },
-              { value: "direct", label: "直连模型 API" },
+              { value: "direct", label: "直连模型 API（默认）" },
               { value: "annotate", label: "极简模式（仅加注释）" },
+              { value: "agent", label: "Paseo 智能体" },
             ]}
             disabled={settings.status !== "ready" || settings.saving}
             onValueChange={(nextBackend) => {

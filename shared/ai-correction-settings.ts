@@ -126,7 +126,7 @@ export const aiCorrectionQuickModeSettings = defineSettings({
   scope: "device",
   version: 1,
   schema: z.object({
-    mode: z.enum(["agent", "direct", "annotate"]).default("agent"),
+    mode: z.enum(["agent", "direct", "annotate"]).default("direct"),
   }),
 });
 
@@ -135,7 +135,7 @@ export const aiCorrectionSettings = defineSettings({
   scope: "host",
   version: 6,
   schema: z.object({
-    backend: z.enum(["agent", "direct", "annotate"]).default("agent"),
+    backend: z.enum(["agent", "direct", "annotate"]).default("direct"),
     apiBaseUrl: z.string().default(""),
     apiKey: z.string().default(""),
     apiModel: z.string().default(""),
