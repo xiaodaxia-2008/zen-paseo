@@ -2,12 +2,13 @@ import {
   type PluginTimelineItemProps,
   useAgent,
   useRpc,
+  useTranslation,
   useWorkspace,
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { Icon, Markdown, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { checkFilesRpc } from "../shared/check-files";
 import {
@@ -16,6 +17,10 @@ import {
   formatReferenceLabel,
   stripLineNumbersFromMarkdownLinks,
 } from "../shared/file-refs";
+import { translations } from "./translations";
+
+/** How many file references stay visible before the rest collapse behind a toggle. */
+const COLLAPSED_VISIBLE_COUNT = 4;
 
 function formatLineBadge(ref: FileReference): string {
   return ref.lineEnd !== undefined
@@ -49,6 +54,8 @@ function FileReferenceBar({
   const workspaceLayout = useWorkspaceLayout(workspaceId);
   const toast = useToast();
   const checkFiles = useRpc(checkFilesRpc);
+  const { t } = useTranslation(translations);
+  const [expanded, setExpanded] = useState(false);
 
   const candidatePaths = useMemo(
     () => Array.from(new Set(references.map((ref) => ref.path))),
@@ -129,6 +136,14 @@ function FileReferenceBar({
         fontSize: 12,
         fontWeight: "600" as const,
       },
+      toggleChip: {
+        backgroundColor: "transparent" as const,
+        borderColor: theme.colors.border,
+      },
+      toggleText: {
+        color: theme.colors.foregroundMuted,
+        fontSize: 12,
+      },
     }),
     [theme],
   );
@@ -142,9 +157,19 @@ function FileReferenceBar({
     return null;
   }
 
+  const hiddenCount = visibleReferences.length - COLLAPSED_VISIBLE_COUNT;
+  const collapsible = hiddenCount > 0;
+  const shownReferences =
+    expanded || !collapsible
+      ? visibleReferences
+      : visibleReferences.slice(0, COLLAPSED_VISIBLE_COUNT);
+  const toggleLabel = expanded
+    ? t("showFewer")
+    : t("showMore", { count: hiddenCount });
+
   return (
     <View style={styles.container}>
-      {visibleReferences.map((ref) => {
+      {shownReferences.map((ref) => {
         const label = formatReferenceLabel(ref.path, baseDirs);
         const lineBadge = formatLineBadge(ref);
         const key = `${ref.path}:${ref.lineStart}:${ref.lineEnd ?? ""}`;
@@ -167,6 +192,26 @@ function FileReferenceBar({
           </Pressable>
         );
       })}
+      {collapsible ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={toggleLabel}
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded((value) => !value)}
+          style={({ pressed }) => [
+            styles.chip,
+            styles.toggleChip,
+            pressed ? { opacity: 0.7 } : null,
+          ]}
+        >
+          <Icon
+            name={expanded ? "ChevronUp" : "ChevronDown"}
+            size={13}
+            color={theme.colors.foregroundMuted}
+          />
+          <Text style={styles.toggleText}>{toggleLabel}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

@@ -13,7 +13,7 @@ This plugin proofreads composer text with a model you configure, learns your hot
 4. Hotwords — your proper nouns and domain terms — are sent with every correction. Write {{hotwords}} in the system prompt to splice the list in there, or leave it out and the list is sent in the user prompt instead. The context tag is currently always empty; no screen or conversation content is captured for it.
 5. After each correction that changes the text, the original and corrected pair is kept on the daemon host (latest 300). Every 20 unsummarized pairs — or whenever you press the button in settings — the configured model reviews the history and extracts new hotwords: error-prone words and domain vocabulary, excluding common words and punctuation-only fixes. New terms are merged into the list automatically.
 6. Token usage is accumulated persistently per model and shown in settings: calls, input/output/cached tokens, and estimated cost, with an expandable per-model breakdown that lists only models actually called. Prices from the fetched model catalog are used for estimates; if an endpoint reports an actual cost, that is used instead.
-7. Separately, a timeline transformer detects file references with line numbers in assistant messages and adds clickable chips below them that open the file at that line.
+7. Separately, a timeline transformer detects file references with line numbers in assistant messages and adds clickable chips below them that open the file at that line. Only the first four chips show by default; messages with more references get a "Show N more" toggle that expands and collapses the rest.
 
 ## Setup
 
