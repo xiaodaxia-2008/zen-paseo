@@ -13,6 +13,7 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsSelect,
+  SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -331,6 +332,7 @@ export function AiCorrectionSettings({
 
   async function savePatch(
     patch: Partial<{
+      enabled: boolean;
       backend: "agent" | "direct" | "annotate";
       apiBaseUrl: string;
       apiKey: string;
@@ -348,6 +350,8 @@ export function AiCorrectionSettings({
   }
 
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const enabled =
+    settings.status === "ready" ? settings.values.enabled : true;
   const selectedModelLabel =
     modelOptions.find((option) => option.value === model)?.label ??
     (provider ? "请选择模型" : "请先选择提供商");
@@ -372,6 +376,15 @@ export function AiCorrectionSettings({
         info="三种调用方式：直连模型 API（默认）、Paseo 智能体，或只加语音转写注释的极简模式。"
       >
         <SettingsCard>
+          <SettingsSwitch
+            label="启用 AI 修正"
+            hint="关闭后隐藏输入框旁的 AI 修正按钮、模式选择和快捷入口，服务端也会拒绝修正请求；下面的配置会保留，重新开启即可继续使用。"
+            value={enabled}
+            disabled={settings.status !== "ready" || settings.saving}
+            onValueChange={(nextEnabled) => {
+              void savePatch({ enabled: nextEnabled });
+            }}
+          />
           <SettingsSelect
             label="调用方式"
             hint="直连模式由插件服务端直接调用模型接口，不启动智能体，响应更快；极简模式不调用模型，只在输入前加语音转写说明。"

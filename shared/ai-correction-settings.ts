@@ -133,8 +133,9 @@ export const aiCorrectionQuickModeSettings = defineSettings({
 export const aiCorrectionSettings = defineSettings({
   id: "ai-correction",
   scope: "host",
-  version: 6,
+  version: 7,
   schema: z.object({
+    enabled: z.boolean().default(true),
     backend: z.enum(["agent", "direct", "annotate"]).default("direct"),
     apiBaseUrl: z.string().default(""),
     apiKey: z.string().default(""),

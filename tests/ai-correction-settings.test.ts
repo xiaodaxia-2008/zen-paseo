@@ -151,4 +151,10 @@ describe("aiCorrectionSettings migration", () => {
     const migrated = migrate({ ...base, systemPrompt: v5Default }, 5);
     assert.equal(migrated.systemPrompt, DEFAULT_AI_CORRECTION_SYSTEM_PROMPT);
   });
+
+  it("adds the enabled default when migrating v6 settings", () => {
+    const migrated = migrate({ ...base }, 6);
+    const parsed = aiCorrectionSettings.schema.parse(migrated);
+    assert.equal(parsed.enabled, true);
+  });
 });

@@ -51,6 +51,16 @@ const MODE_SELECT_OPTIONS: {
 ];
 
 /**
+ * Whether the AI correction feature is switched on in the Host settings.
+ * While settings are still loading (or invalid) the triggers stay hidden so
+ * the composer does not flash controls that may be disabled.
+ */
+function useAiCorrectionEnabled(): boolean {
+  const settings = useSettings(aiCorrectionSettings);
+  return settings.status === "ready" ? settings.values.enabled : false;
+}
+
+/**
  * The mode the composer button runs by default on this device: the quick
  * selector's saved choice, falling back to the Host backend setting.
  */
@@ -131,6 +141,11 @@ export function AiCorrectionAction() {
   focusedRef.current = focusedComposer;
   const correctText = useRpc(aiCorrectionRpc);
   const { mode } = useQuickCorrectionMode();
+  const enabled = useAiCorrectionEnabled();
+
+  if (!enabled) {
+    return null;
+  }
 
   return (
     <Action
@@ -160,8 +175,9 @@ export function AiCorrectionPill({
   focusedRef.current = focusedComposer;
   const correctText = useRpc(aiCorrectionRpc);
   const { mode } = useQuickCorrectionMode();
+  const enabled = useAiCorrectionEnabled();
 
-  if (!layout.compact) {
+  if (!enabled || !layout.compact) {
     return null;
   }
 
@@ -251,8 +267,9 @@ function AiCorrectionModePopover({
 export function AiCorrectionModeItem() {
   const composer = useComposer();
   const { mode, setMode } = useQuickCorrectionMode();
+  const enabled = useAiCorrectionEnabled();
 
-  if (composer.context === "agent") {
+  if (!enabled || composer.context === "agent") {
     return null;
   }
 
@@ -275,6 +292,11 @@ export function AiCorrectionModePill({
   theme,
 }: PluginComposerPillItemProps) {
   const { mode } = useQuickCorrectionMode();
+  const enabled = useAiCorrectionEnabled();
+
+  if (!enabled) {
+    return null;
+  }
 
   // Mirrors the host pill (icon, label, trailing chevron) because
   // ComposerPill exposes no trailing slot and a text chevron sits off-center.

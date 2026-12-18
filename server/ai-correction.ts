@@ -701,6 +701,9 @@ export async function correctInput(
   }
 
   const values = currentSettings.values;
+  if (!values.enabled) {
+    throw new Error("AI 修正功能已关闭，请在 zen-paseo 插件设置中开启");
+  }
   const backend = mode ?? values.backend;
   if (backend === "annotate") {
     return { text: annotateSpeechText(text) };

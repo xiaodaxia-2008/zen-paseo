@@ -15,4 +15,14 @@ describe("AI correction defaults", () => {
     const values = aiCorrectionQuickModeSettings.schema.parse({});
     assert.equal(values.mode, "direct");
   });
+
+  it("enables AI correction by default", () => {
+    const values = aiCorrectionSettings.schema.parse({});
+    assert.equal(values.enabled, true);
+  });
+
+  it("keeps AI correction switchable off", () => {
+    const values = aiCorrectionSettings.schema.parse({ enabled: false });
+    assert.equal(values.enabled, false);
+  });
 });
