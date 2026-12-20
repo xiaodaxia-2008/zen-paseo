@@ -8,11 +8,11 @@ import type {
   PluginSettings,
 } from "@getpaseo/plugin/server";
 import type { output as ZodOutput } from "zod";
-import type { aiCorrectionSettings } from "../shared/ai-correction-settings";
+import type { aiCorrectionSettings } from "../shared/ai-correction-settings.ts";
 import {
   aiCorrectionHistorySettings,
   aiCorrectionUsageSettings,
-} from "../shared/ai-correction-settings";
+} from "../shared/ai-correction-settings.ts";
 import {
   type aiCorrectionRpc,
   type CorrectionHistoryEntry,
@@ -36,7 +36,7 @@ import {
   normalizeZennyPolishUrl,
   parseCorrectionResponse,
   parseHotwordCandidates,
-} from "../shared/ai-correction";
+} from "../shared/ai-correction.ts";
 
 const RUN_TIMEOUT_MS = 120_000;
 const CORRECTION_DIRECTORY = join(tmpdir(), "zen-paseo-ai-correction");

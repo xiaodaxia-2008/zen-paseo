@@ -132,10 +132,10 @@ export async function correctComposer(
     throw new Error("修正期间输入内容发生了变化，为避免覆盖，结果未应用");
   }
 
+  // Do not call focus() here: refocusing the input re-activates the OS input
+  // method (IME) on Windows, unlike Paseo's own dictation insertion. The text
+  // is replaced in place and the composer keeps whatever focus it had.
   currentComposer.setPrompt(result.text);
-  await currentComposer.focus({
-    selection: { start: result.text.length, end: result.text.length },
-  });
 }
 
 export function AiCorrectionAction() {
