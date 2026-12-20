@@ -21,6 +21,15 @@ describe("AI correction defaults", () => {
     assert.equal(values.enabled, true);
   });
 
+  it("defaults the Zenny service address and accepts the Zenny backend", () => {
+    const values = aiCorrectionSettings.schema.parse({});
+    assert.equal(values.zennyBaseUrl, "http://127.0.0.1:8767");
+    assert.equal(
+      aiCorrectionSettings.schema.parse({ backend: "zenny" }).backend,
+      "zenny",
+    );
+  });
+
   it("keeps AI correction switchable off", () => {
     const values = aiCorrectionSettings.schema.parse({ enabled: false });
     assert.equal(values.enabled, false);

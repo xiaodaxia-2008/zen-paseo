@@ -10,12 +10,14 @@ import {
   extractChatCompletionText,
   extractChatUsage,
   extractDirectModels,
+  extractZennyPolishText,
   formatDirectModelMeta,
   formatTokenCount,
   formatUsdAmount,
   hasHotwordsPlaceholder,
   normalizeChatCompletionsUrl,
   normalizeModelsUrl,
+  normalizeZennyPolishUrl,
   parseCorrectionResponse,
   parseHotwordCandidates,
 } from "../shared/ai-correction.ts";
@@ -235,6 +237,58 @@ describe("normalizeModelsUrl", () => {
       normalizeModelsUrl("https://example.com/v1/chat/completions"),
       "https://example.com/v1/models",
     );
+  });
+});
+
+describe("normalizeZennyPolishUrl", () => {
+  it("appends the polish path to a service root", () => {
+    assert.equal(
+      normalizeZennyPolishUrl("http://127.0.0.1:8767"),
+      "http://127.0.0.1:8767/api/polish",
+    );
+    assert.equal(
+      normalizeZennyPolishUrl("http://127.0.0.1:8767/"),
+      "http://127.0.0.1:8767/api/polish",
+    );
+  });
+
+  it("handles an /api base and keeps a full endpoint", () => {
+    assert.equal(
+      normalizeZennyPolishUrl("http://127.0.0.1:8767/api"),
+      "http://127.0.0.1:8767/api/polish",
+    );
+    assert.equal(
+      normalizeZennyPolishUrl("  http://127.0.0.1:8767/api/polish  "),
+      "http://127.0.0.1:8767/api/polish",
+    );
+  });
+
+  it("falls back to the default service when empty", () => {
+    assert.equal(
+      normalizeZennyPolishUrl("  "),
+      "http://127.0.0.1:8767/api/polish",
+    );
+  });
+});
+
+describe("extractZennyPolishText", () => {
+  it("reads the polished text", () => {
+    assert.equal(
+      extractZennyPolishText({ success: true, text: "修正后的文本" }),
+      "修正后的文本",
+    );
+  });
+
+  it("rejects failed or empty responses", () => {
+    assert.throws(
+      () => extractZennyPolishText({ success: false, message: "模型未配置" }),
+      /Zenny 服务调用失败：模型未配置/,
+    );
+    assert.throws(
+      () => extractZennyPolishText({ success: true, text: "" }),
+      /没有返回修正内容/,
+    );
+    assert.throws(() => extractZennyPolishText(null), /响应格式不符合预期/);
   });
 });
 

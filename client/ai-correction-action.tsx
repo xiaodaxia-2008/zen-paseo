@@ -19,7 +19,7 @@ import {
 export type ComposerResolver = () => PluginComposer | undefined;
 export type CorrectText = (text: string) => Promise<{ text: string }>;
 
-export type QuickCorrectionMode = "agent" | "direct" | "annotate";
+export type QuickCorrectionMode = "agent" | "direct" | "annotate" | "zenny";
 
 /**
  * Empty labels keep the composer trigger icon-only (no text width); the
@@ -31,6 +31,7 @@ const MODE_OPTIONS: {
   description: string;
 }[] = [
   { value: "direct", label: "", description: "直连修正" },
+  { value: "zenny", label: "", description: "Zenny 修正" },
   { value: "annotate", label: "", description: "极速模式" },
   { value: "agent", label: "", description: "智能体修正" },
 ];
@@ -45,6 +46,11 @@ const MODE_SELECT_OPTIONS: {
     value: "direct",
     label: "直连修正",
     description: "插件服务端直接调用模型接口",
+  },
+  {
+    value: "zenny",
+    label: "Zenny 修正",
+    description: "调用 Zenny 本地 HTTP 服务",
   },
   { value: "annotate", label: "极速模式", description: "不调用模型，只加语音转写注释" },
   { value: "agent", label: "智能体修正", description: "由 Paseo 后台智能体修正" },
@@ -200,6 +206,7 @@ export function AiCorrectionPill({
 
 const MODE_SHORT_LABELS: Record<QuickCorrectionMode, string> = {
   direct: "直连",
+  zenny: "Zenny",
   annotate: "极速",
   agent: "智能体",
 };

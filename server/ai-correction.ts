@@ -28,10 +28,12 @@ import {
   extractChatCompletionText,
   extractChatUsage,
   extractDirectModels,
+  extractZennyPolishText,
   hasHotwordsPlaceholder,
   HOTWORD_SUMMARY_SYSTEM_PROMPT,
   normalizeChatCompletionsUrl,
   normalizeModelsUrl,
+  normalizeZennyPolishUrl,
   parseCorrectionResponse,
   parseHotwordCandidates,
 } from "../shared/ai-correction";
@@ -256,6 +258,66 @@ async function callDirectApi(
   } catch {
     throw new Error("直连 API 返回的不是有效 JSON");
   }
+}
+
+/**
+ * Zenny's local service owns the model and system prompt. The request carries
+ * the text plus this plugin's hotwords as context, and Zenny's /api/polish
+ * reply carries the corrected text.
+ */
+async function callZennyPolish(
+  values: SettingsValues,
+  text: string,
+  context = "",
+): Promise<string> {
+  let endpoint: URL;
+  try {
+    endpoint = new URL(normalizeZennyPolishUrl(values.zennyBaseUrl));
+  } catch {
+    throw new Error("Zenny 服务地址无效，请填写完整的接口地址");
+  }
+  if (endpoint.protocol !== "https:" && endpoint.protocol !== "http:") {
+    throw new Error("Zenny 服务地址无效，请填写完整的接口地址");
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), RUN_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text,
+        ...(context.trim() ? { context: context.trim() } : {}),
+      }),
+    });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("Zenny 服务调用超时，请稍后再试");
+    }
+    throw new Error(
+      `无法连接 Zenny 服务：${error instanceof Error ? error.message : String(error)}`,
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => "")).trim().slice(0, 300);
+    throw new Error(
+      `Zenny 服务调用失败（HTTP ${response.status}）${detail ? `：${detail}` : ""}`,
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("Zenny 服务返回的不是有效 JSON");
+  }
+  return extractZennyPolishText(payload);
 }
 
 async function correctViaDirectApi(
@@ -581,7 +643,12 @@ export async function summarizeHotwords(
   }
 
   let raw: string;
-  if (values.backend === "direct") {
+  if (values.backend === "zenny") {
+    // Zenny applies its own system prompt and hotwords; the summary prompt
+    // still asks it for a JSON array, and the tolerant parser handles the
+    // rest.
+    raw = await callZennyPolish(values, buildHotwordSummaryPrompt(batch));
+  } else if (values.backend === "direct") {
     const payload = await callDirectApi(
       values,
       HOTWORD_SUMMARY_SYSTEM_PROMPT,
@@ -721,6 +788,14 @@ export async function correctInput(
       hotwords,
     );
     const pending = await appendHistory(values.apiModel.trim(), text, corrected);
+    maybeAutoSummarize(paseo, settings, pending);
+    return { text: corrected };
+  }
+  if (backend === "zenny") {
+    const corrected = parseCorrectionResponse(
+      await callZennyPolish(values, text, hotwords.join(" ")),
+    );
+    const pending = await appendHistory("zenny-local", text, corrected);
     maybeAutoSummarize(paseo, settings, pending);
     return { text: corrected };
   }

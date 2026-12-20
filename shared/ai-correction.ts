@@ -8,7 +8,7 @@ export const aiCorrectionRpc = defineRpc({
   input: z.object({
     text: z.string().min(1).max(MAX_INPUT_LENGTH),
     /** Per-call override from the composer mode selector; omitted = Host setting. */
-    mode: z.enum(["agent", "direct", "annotate"]).optional(),
+    mode: z.enum(["agent", "direct", "annotate", "zenny"]).optional(),
   }),
   output: z.object({
     text: z.string().min(1).max(MAX_INPUT_LENGTH),
@@ -290,6 +290,44 @@ export function normalizeModelsUrl(baseUrl: string): string {
     .replace(/\/+$/, "")
     .replace(/\/chat\/completions$/, "");
   return `${trimmed}/models`;
+}
+
+/** Zenny's local HTTP service, which also offers the /api/polish endpoint. */
+export const DEFAULT_ZENNY_SERVICE_URL = "http://127.0.0.1:8767";
+
+/**
+ * Accept a Zenny service root, an /api base, or the full polish endpoint.
+ * The endpoint itself is POST /api/polish.
+ */
+export function normalizeZennyPolishUrl(baseUrl: string): string {
+  const trimmed = (baseUrl.trim() || DEFAULT_ZENNY_SERVICE_URL).replace(
+    /\/+$/,
+    "",
+  );
+  if (trimmed.endsWith("/api/polish")) return trimmed;
+  if (trimmed.endsWith("/api")) return `${trimmed}/polish`;
+  return `${trimmed}/api/polish`;
+}
+
+/** Read the polished text out of Zenny's /api/polish response. */
+export function extractZennyPolishText(payload: unknown): string {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    throw new Error("Zenny 服务响应格式不符合预期");
+  }
+  const record = payload as Record<string, unknown>;
+  if (record.success === false) {
+    const error = asRecord(record.error);
+    const message =
+      (typeof record.message === "string" && record.message.trim()) ||
+      (typeof error?.message === "string" && error.message.trim()) ||
+      "";
+    throw new Error(`Zenny 服务调用失败${message ? `：${message}` : ""}`);
+  }
+  const text = record.text;
+  if (typeof text !== "string" || !text.trim()) {
+    throw new Error("Zenny 服务没有返回修正内容");
+  }
+  return text;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

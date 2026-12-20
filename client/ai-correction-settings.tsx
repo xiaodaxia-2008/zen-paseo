@@ -20,6 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import {
+  DEFAULT_ZENNY_SERVICE_URL,
   type DirectModelInfo,
   directModelsRpc,
   formatDirectModelMeta,
@@ -215,18 +216,29 @@ export function AiCorrectionSettings({
   const savedApiKey = settings.status === "ready" ? settings.values.apiKey : "";
   const savedApiModel =
     settings.status === "ready" ? settings.values.apiModel : "";
+  const savedZennyBaseUrl =
+    settings.status === "ready"
+      ? settings.values.zennyBaseUrl
+      : DEFAULT_ZENNY_SERVICE_URL;
   const [apiBaseUrlDraft, setApiBaseUrlDraft] = useState(savedApiBaseUrl);
   const [apiKeyDraft, setApiKeyDraft] = useState(savedApiKey);
   const [apiModelDraft, setApiModelDraft] = useState(savedApiModel);
+  const [zennyBaseUrlDraft, setZennyBaseUrlDraft] =
+    useState(savedZennyBaseUrl);
   useEffect(() => {
     setApiBaseUrlDraft(savedApiBaseUrl);
     setApiKeyDraft(savedApiKey);
     setApiModelDraft(savedApiModel);
   }, [savedApiBaseUrl, savedApiKey, savedApiModel]);
+  useEffect(() => {
+    setZennyBaseUrlDraft(savedZennyBaseUrl);
+  }, [savedZennyBaseUrl]);
   const apiConfigDirty =
     apiBaseUrlDraft.trim() !== savedApiBaseUrl.trim() ||
     apiKeyDraft.trim() !== savedApiKey.trim() ||
     apiModelDraft.trim() !== savedApiModel.trim();
+  const zennyConfigDirty =
+    zennyBaseUrlDraft.trim() !== savedZennyBaseUrl.trim();
 
   const toast = useToast();
   const fetchRemoteModels = useRpc(directModelsRpc);
@@ -333,10 +345,11 @@ export function AiCorrectionSettings({
   async function savePatch(
     patch: Partial<{
       enabled: boolean;
-      backend: "agent" | "direct" | "annotate";
+      backend: "agent" | "direct" | "annotate" | "zenny";
       apiBaseUrl: string;
       apiKey: string;
       apiModel: string;
+      zennyBaseUrl: string;
       apiReasoningEffort: string;
       provider: string;
       model: string;
@@ -387,11 +400,12 @@ export function AiCorrectionSettings({
           />
           <SettingsSelect
             label="调用方式"
-            hint="直连模式由插件服务端直接调用模型接口，不启动智能体，响应更快；极简模式不调用模型，只在输入前加语音转写说明。"
+            hint="直连模式由插件服务端直接调用模型接口，不启动智能体，响应更快；Zenny 模式改用 Zenny 本地服务的 /api/polish；极简模式不调用模型，只在输入前加语音转写说明。"
             error={settingsError}
             value={backend}
             options={[
               { value: "direct", label: "直连模型 API（默认）" },
+              { value: "zenny", label: "Zenny 本地服务" },
               { value: "annotate", label: "极简模式（仅加注释）" },
               { value: "agent", label: "Paseo 智能体" },
             ]}
@@ -490,6 +504,55 @@ export function AiCorrectionSettings({
                     apiBaseUrl: apiBaseUrlDraft.trim(),
                     apiKey: apiKeyDraft.trim(),
                     apiModel: apiModelDraft.trim(),
+                  });
+                }}
+              />
+            </>
+          ) : backend === "zenny" ? (
+            <>
+              <View
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 16,
+                  gap: 16,
+                }}
+              >
+                <ApiTextField
+                  label="Zenny 服务地址"
+                  hint="默认 http://127.0.0.1:8767；只需填写服务根地址，修正请求会发到 /api/polish。"
+                  value={zennyBaseUrlDraft}
+                  placeholder={DEFAULT_ZENNY_SERVICE_URL}
+                  foreground={theme.colors.foreground}
+                  foregroundMuted={theme.colors.foregroundMuted}
+                  border={theme.colors.border}
+                  surface0={theme.colors.surface0}
+                  onChangeText={setZennyBaseUrlDraft}
+                />
+              </View>
+              <SettingsRow
+                label="模型与提示词"
+                hint="由 Zenny 自己的设置决定；本插件会把待修正文本和热词作为上下文发送，但系统提示词不发送，token 用量也不会回传。"
+              >
+                <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>
+                  Zenny 管理
+                </Text>
+              </SettingsRow>
+              <SettingsAction
+                label="保存 Zenny 配置"
+                hint={
+                  zennyConfigDirty ? "有尚未保存的修改。" : "当前内容已保存。"
+                }
+                error={settingsError}
+                actionLabel={settings.saving ? "保存中…" : "保存"}
+                disabled={
+                  settings.status !== "ready" ||
+                  settings.saving ||
+                  !zennyBaseUrlDraft.trim() ||
+                  !zennyConfigDirty
+                }
+                onPress={() => {
+                  void savePatch({
+                    zennyBaseUrl: zennyBaseUrlDraft.trim(),
                   });
                 }}
               />
